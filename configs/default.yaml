@@ -117,3 +117,13 @@ llm_review:
 eval:
   lowercase: true
   collapse_spaces: true
+
+augment:                 # Prompt 8; p = probability per sample (0 disables a transform)
+  ar1_path: reports/augment/jitter_ar1.json   # fitted by scripts/fit_jitter.py
+  hover_paths: {p: 0.0, bulge: 0.3}           # turn on for pen ink trained for connected mode
+  affine: {p: 0.8, rotate_deg: 10.0, slant_deg: 15.0, scale: 0.2}
+  speed: {p: 0.5, change: 0.3, rates_hz: [30.0, 60.0]}
+  drift: {p: 0.3, amplitude: 0.3}
+  dropout: {p: 0.3, rate: 0.02, max_gap: 4}
+  jitter: {p: 0.8, scale: 1.0, strength: [0.5, 1.5]}
+  stack_strokes: {p: 0.0}                     # experimental
