@@ -53,12 +53,12 @@ ink:
   units: hand              # hand = median wrist(0)->middle MCP(9) distance
   scale_median_s: 1.0
   gap_fill_ms: 100         # TUNE: interpolate gaps up to this, split above
-  v_max: 20.0              # TUNE: hand units / s, jump rejection
+  v_max: 60.0              # TUNE: hand units / s, jump rejection (README start 20; real strokes reach 50)
   smoothing: one_euro      # one_euro | savgol
-  one_euro:
-    min_cutoff: 1.0        # TUNE, Hz
-    beta: 0.0              # TUNE
-    d_cutoff: 1.0          # TUNE, Hz
+  one_euro:                # tuned 2026-12-11 by scripts/tune_one_euro.py on 4 guvcview clips
+    min_cutoff: 0.5        # TUNE, Hz   (README start: 1.0)
+    beta: 0.5              # TUNE, per hand unit/s (README start: 0.0)
+    d_cutoff: 2.0          # TUNE, Hz   (README start: 1.0)
   savgol:
     window: 7
     polyorder: 2

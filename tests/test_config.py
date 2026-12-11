@@ -18,7 +18,7 @@ def test_default_config_loads():
     assert labels[2:28] == [chr(c) for c in range(ord("a"), ord("z") + 1)]
     assert cfg["model"]["n_classes"] == len(labels)
     assert cfg["tracker"]["num_hands"] == 2
-    assert cfg["ink"]["one_euro"] == {"min_cutoff": 1.0, "beta": 0.0, "d_cutoff": 1.0}
+    assert set(cfg["ink"]["one_euro"]) == {"min_cutoff", "beta", "d_cutoff"}
 
 
 def test_overrides_types():
