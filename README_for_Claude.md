@@ -56,7 +56,7 @@ Values marked TUNE are starting points. Keep them in `configs/default.yaml`, nev
 | Pen gesture | WRITE = index extended; HOVER = index curled; PALM = all four fingers extended | Index bend from world landmarks, with hysteresis and a minimum hold of 80 ms (TUNE); hover tracked from the index knuckle (landmark 5) |
 | Word boundary | Pen not in WRITE and tip speed below `v_pause` for at least 0.6 s (TUNE), or PALM | |
 | Line boundary | PALM held at least 0.5 s, or hand absent for at least 1 s (TUNE) | |
-| Coordinates | Writer view: mirrored so writing reads left to right as the writer sees it; x right, y down | Raw camera coordinates are stored; mirroring happens in the ink builder |
+| Coordinates | Writer view: flipped so writing reads left to right as the writer sees it; x right, y down | Raw camera coordinates are stored; the ink builder flips x unless the video is already mirrored |
 | Ink units | Hand units: 1 = median distance wrist (0) to middle-finger MCP (9) | Stable across words; the bbox-height option is compared in Prompt 10 |
 | Smoothing | One Euro filter, min_cutoff 1.0 Hz, beta 0.0, d_cutoff 1.0 Hz (TUNE) | Tune with the procedure in Prompt 3 |
 | Model | 5 BiLSTM layers × 64 units, dropout 0.5, CTC | Per-point input `[dx, dy, dt, pen, stroke_start]` |
@@ -310,7 +310,8 @@ Each prompt is one session.
 **Do:**
 
 1. Take the tip (landmark 8) in pixels. Hand scale per frame is the distance from the wrist (0) to the middle-finger MCP (9); smooth it with a 1 s median.
-2. Mirror x if `meta.mirrored`. Convert to hand units relative to the first point: `(p - p0) / median_scale`.
+2. Flip x unless `meta.mirrored`: the camera faces the writer, so an unmirrored video shows the writing right to left.
+   Convert to hand units relative to the first point: `(p - p0) / median_scale`.
 3. Fill gaps up to 100 ms (TUNE) by interpolation. Split at longer gaps and record a `gap` event.
 4. Reject jumps whose speed exceeds `v_max` (start at 20 hand units/s, TUNE), then fill the hole again.
 5. Implement `ink/one_euro.py` with timestamps (variable rate). With `tau = 1 / (2π·cutoff)` and `alpha = 1 / (1 + tau/dt)`:
