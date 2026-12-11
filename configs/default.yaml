@@ -40,6 +40,14 @@ video:
   mirror_auto_threshold: 0.8
   rotate: 0                # 0 | 90 | 180 | 270, overrides container metadata if non-zero
 
+review:
+  trail_ms: 2000           # fading fingertip trail in overlays
+  flag_gap_ms: 100         # report gaps longer than this
+  flag_jitter_pct: 1.0     # report jitter above this % of hand size
+  still_speed: 0.5         # TUNE: hand sizes / s below which the tip counts as still
+  still_min_ms: 300        # TUNE: shortest still period used for jitter
+  highpass_frames: 5       # jitter = tip - centred moving average over this many frames
+
 ink:
   mode: gesture            # gesture | connected
   units: hand              # hand = median wrist(0)->middle MCP(9) distance

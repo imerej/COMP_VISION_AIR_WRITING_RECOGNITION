@@ -615,7 +615,7 @@ Claude ticks a box when a prompt's "Done when" is met, then adds a dated entry b
 
 - [x] Prompt 0: scaffold and environment
 - [x] Prompt 1: landmarks from video
-- [ ] Prompt 2: tracking review tools
+- [x] Prompt 2: tracking review tools
 - [ ] Prompt 3: ink builder
 - [ ] Prompt 4: pen gesture and segmentation
 - [ ] Prompt 5: recorder
