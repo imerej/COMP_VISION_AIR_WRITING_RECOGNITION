@@ -620,11 +620,11 @@ Claude ticks a box when a prompt's "Done when" is met, then adds a dated entry b
 - [x] Prompt 3: ink builder
 - [ ] Prompt 4: pen gesture and segmentation
 - [ ] Prompt 5: recorder
-- [ ] Prompt 6: dataset and splits
+- [x] Prompt 6: dataset and splits
 - [ ] Prompt 7: IAM-OnDB import
 - [ ] Prompt 8: augmentation and synthetic ink
 - [ ] Prompt 9: evaluation harness and baselines
-- [ ] Prompt 10: features and model
+- [x] Prompt 10: features and model
 - [ ] Prompt 11: pretraining
 - [ ] Prompt 12: fine-tuning, ONNX, speed
 - [ ] Prompt 13: LM beam search
