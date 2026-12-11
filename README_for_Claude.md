@@ -352,7 +352,7 @@ Each prompt is one session.
    - When the index extends again, start the new stroke at the real tip position; the hover segment ends there.
    - Test with a synthetic sequence that curls and re-extends without moving the hand: the ink must show no spurious stroke.
 4. Segment.
-   - A word ends on a pause (pen not WRITE, tip speed below `v_pause` for 0.6 s) or on PALM.
+   - A word ends on a pause (pen not WRITE, tip speed below `v_pause` for 0.6 s), on a hover held for `word_hover_s` (0.8 s, TUNE; the hand usually moves to the next word while closed), or on PALM.
    - A line ends when PALM is held for 0.5 s or the hand is absent for 1 s.
    - Emit one ink sample per word, trimmed from its first to its last pen-down point.
 5. Add `ink.mode: connected`: pen is 1 whenever the hand is present, and segmentation uses pauses only.

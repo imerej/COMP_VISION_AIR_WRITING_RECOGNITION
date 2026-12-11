@@ -69,8 +69,12 @@ def needs_flip(meta: dict) -> bool:
 
 
 def tip_trajectory(lm: Landmarks, scale_window_s: float = 1.0,
-                   landmark: int = INDEX_TIP) -> Trajectory:
-    """Tip in writer view and hand units, relative to the first valid point."""
+                   landmark: int = INDEX_TIP, ref: dict | None = None) -> Trajectory:
+    """A landmark in writer view and hand units, relative to the first valid point.
+
+    ``ref`` (another trajectory's ``info``) reuses its origin and scale, so several
+    landmarks share one coordinate frame.
+    """
     xy = landmark_px(lm, landmark)
     fw = float(lm.frame_size[0])
     flip = needs_flip(lm.meta)
@@ -80,6 +84,8 @@ def tip_trajectory(lm: Landmarks, scale_window_s: float = 1.0,
     median_scale = float(np.nanmedian(scale)) if np.any(np.isfinite(scale)) else float("nan")
     valid = np.all(np.isfinite(xy), axis=1)
     p0 = xy[np.argmax(valid)] if valid.any() else np.zeros(2)
+    if ref is not None:
+        p0, median_scale = np.asarray(ref["p0_px"], dtype=np.float64), float(ref["median_scale_px"])
     hu = (xy - p0) / median_scale
     return Trajectory(
         t_ms=lm.t_ms.astype(np.int64).copy(),

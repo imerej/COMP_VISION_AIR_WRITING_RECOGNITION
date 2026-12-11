@@ -74,6 +74,8 @@ gesture:
 segment:
   v_pause: 0.5             # TUNE, hand units / s
   word_pause_s: 0.6        # TUNE
+  word_hover_s: 0.8        # TUNE: a hover (closed hand) held this long ends a word, moving or not
+  min_word_pen_points: 5   # fragments with fewer pen-down frames are dropped
   line_palm_s: 0.5         # TUNE
   line_absent_s: 1.0       # TUNE
 
