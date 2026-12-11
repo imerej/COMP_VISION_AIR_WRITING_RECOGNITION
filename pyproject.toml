@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airwrite"
+version = "0.1.0"
+description = "Air-writing to text: fingertip tracking, ink building and BiLSTM-CTC recognition"
+requires-python = ">=3.12"
+dependencies = [
+    "mediapipe==0.10.32",  # brings opencv-contrib-python; never add opencv-python
+    "numpy",
+    "scipy",
+    "pyyaml",
+    "pandas",
+    "matplotlib",
+    "tqdm",
+    "jiwer",
+    "av",
+    "onnx",
+    "onnxruntime",
+    "torch",  # CPU build here: pip install torch --index-url https://download.pytorch.org/whl/cpu
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

@@ -1,0 +1,106 @@
+# Default configuration. Every TUNE value from README_for_Claude.md section 2 lives here.
+# Override from any CLI with dotted keys, e.g.  ink.one_euro.min_cutoff=0.8
+
+seed: 1234
+
+paths:
+  raw: data/raw
+  landmarks: data/landmarks
+  ink: data/ink
+  external: data/external
+  manifest: data/manifest.csv
+  splits: data/splits.json
+  results: reports/results.csv
+  iamondb: null            # set to the user's IAM-OnDB download path (Prompt 7)
+
+charset:
+  # CTC labels: blank "" at index 0, then space, a-z, apostrophe -> 29 outputs
+  labels: ["", " ", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+           "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "'"]
+
+camera:
+  width: 1280
+  height: 720
+  fps_min: 30
+  fps_request: 60          # record the measured rate, not the nominal one
+
+tracker:
+  model_path: models/hand_landmarker.task
+  num_hands: 2
+  min_hand_detection_confidence: 0.5
+  min_hand_presence_confidence: 0.5
+  min_tracking_confidence: 0.5
+  writing_hand_window_s: 0.5   # pick the hand whose index tip travelled furthest
+  dominant_hand: Right         # writer's dominant hand, fallback for hand choice
+
+video:
+  mirrored: auto           # auto | true | false
+  mirror_auto_threshold: 0.8
+  rotate: 0                # 0 | 90 | 180 | 270, overrides container metadata if non-zero
+
+ink:
+  mode: gesture            # gesture | connected
+  units: hand              # hand = median wrist(0)->middle MCP(9) distance
+  scale_median_s: 1.0
+  gap_fill_ms: 100         # TUNE: interpolate gaps up to this, split above
+  v_max: 20.0              # TUNE: hand units / s, jump rejection
+  smoothing: one_euro      # one_euro | savgol
+  one_euro:
+    min_cutoff: 1.0        # TUNE, Hz
+    beta: 0.0              # TUNE
+    d_cutoff: 1.0          # TUNE, Hz
+  savgol:
+    window: 7
+    polyorder: 2
+  resample_step: 0.05      # TUNE, hand units of arc length
+
+gesture:
+  theta_ext: 40.0          # TUNE, degrees: finger extended below this
+  theta_curl: 80.0         # TUNE, degrees: finger curled above this
+  min_hold_ms: 80          # TUNE: a new state must hold this long
+  switch_drop_ms: 80       # TUNE: drop points +/- this around WRITE/HOVER switches
+  hover_landmark: 5        # index MCP tracks hover
+
+segment:
+  v_pause: 0.5             # TUNE, hand units / s
+  word_pause_s: 0.6        # TUNE
+  line_palm_s: 0.5         # TUNE
+  line_absent_s: 1.0       # TUNE
+
+norm:
+  method: hand             # hand | bbox_height
+
+features:
+  dt_clip_s: 0.5
+
+model:
+  n_in: 5                  # dx, dy, dt, pen, stroke_start
+  hidden: 64
+  layers: 5
+  dropout: 0.5
+  n_classes: 29
+
+train:
+  lr: 1.0e-4
+  batch_size: 8
+  grad_clip: 5.0           # TUNE
+
+decode:
+  beam_width: 10           # 10-25
+  nbest: 10
+  alpha: 0.5               # TUNE
+  beta: 1.5                # TUNE
+  lm_path: models/lm/lm.binary
+  unigrams_path: models/lm/unigrams.txt
+
+llm_review:
+  enabled: false
+  provider: anthropic      # anthropic | local
+  model: claude-haiku-5-5
+  temperature: 0.0
+  timeout_s: 5.0
+  max_edit_ratio: 0.25
+
+eval:
+  lowercase: true
+  collapse_spaces: true
