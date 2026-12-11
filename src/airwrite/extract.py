@@ -46,6 +46,7 @@ def extract_video(
 
     meta = {
         "source": str(video.resolve()),
+        "source_sha256": file_sha256(video),
         "video_id": video_id(video),
         "backend": info.backend,
         "measured_fps": info.measured_fps,

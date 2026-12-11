@@ -214,3 +214,26 @@ def segment_words(lm: Landmarks, cfg: dict, writer: str = "unknown",
         "track": pt.info,
     }
     return samples, stats
+
+
+def trim_sample(lm: Landmarks, cfg: dict, sample_id: str, writer: str, label: str,
+                source: str = "own", meta: dict | None = None) -> InkSample | None:
+    """A recorded sample is one ink sample labelled with its prompt: segmentation only trims
+    it to its first and last pen-down point (word breaks inside are kept as hover)."""
+    pt = pen_track(lm, cfg)
+    idx = np.flatnonzero(pt.keep)
+    down = idx[pt.pen[idx] == 1]
+    if len(down) < int(cfg["segment"].get("min_word_pen_points", 5)):
+        return None
+    idx = idx[(idx >= down[0]) & (idx <= down[-1])]
+    t0 = float(pt.t_ms[idx[0]])
+    pts = np.column_stack([pt.xy[idx], pt.t_ms[idx] - t0, pt.pen[idx]]).astype(np.float64)
+    pts = resample(pts, float(cfg["ink"]["resample_step"]))
+    return InkSample(
+        id=sample_id, writer=writer, label=label, source=source, mode=cfg["ink"]["mode"],
+        units="hand",
+        points=[[round(float(x), 5), round(float(y), 5), round(float(tt), 2), int(p)]
+                for x, y, tt, p in pts],
+        meta={"video_id": lm.meta.get("video_id"), "t0_ms": int(pt.t_ms[idx[0]]),
+              "t1_ms": int(pt.t_ms[idx[-1]]), "flags": [], **(meta or {})},
+    )
