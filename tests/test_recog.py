@@ -138,3 +138,51 @@ def test_checkpoint_roundtrip_and_short_sample_drop(tmp_path, caplog):
     with caplog.at_level("WARNING"):
         ds = InkDataset(rows, ENC)
     assert len(ds) == 1 and ds.dropped == ["short"] and "short" in caplog.text
+
+
+def test_mixing_and_bucket_sampler():
+    from airwrite.recog.train import MixedBucketSampler, mixing_weights
+
+    src = ["a"] * 90 + ["b"] * 10
+    p = mixing_weights(src, {"a": 0.5, "b": 0.5})
+    assert p[:90].sum() == pytest.approx(0.5) and p[90:].sum() == pytest.approx(0.5)
+    assert mixing_weights(src, {"a": 1.0})[90:].sum() == 0
+    with pytest.raises(ValueError):
+        mixing_weights(src, {"c": 1.0})
+    lengths = list(range(100))
+    s = MixedBucketSampler(lengths, p, batch_size=8, n_per_epoch=400, bucket=5, seed=0)
+    batches = list(s)
+    assert len(batches) == len(s) == 50 and sum(map(len, batches)) == 400
+    drawn = np.concatenate(batches)
+    assert 0.4 < np.mean(drawn >= 90) < 0.6       # mixing respected
+    spread = np.mean([max(lengths[i] for i in b) - min(lengths[i] for i in b) for b in batches])
+    assert spread < 40                              # batches are length-bucketed
+
+
+def test_train_loop_smoke(tmp_path):
+    from airwrite.data.manifest import manifest_rows
+    from airwrite.io.schemas import InkSample, save_ink
+    from airwrite.recog.infer import Recognizer
+    from airwrite.recog.train import train
+
+    cfg = load_config()
+    cfg["model"].update(hidden=16, layers=1, dropout=0.0)
+    cfg["train"].update(epochs=3, batch_size=4, lr=1e-2, patience=1, augment_sources=["own"])
+    rng = np.random.default_rng(0)
+    words = ["cat", "dog", "sun", "map", "zen", "jam"]
+    ss = [InkSample(id=f"{w}{k}", writer=f"w{k}", label=w, source="own", mode="gesture",
+                    units="hand", points=synthetic_ink(w, rng).tolist(), meta={})
+          for k in range(2) for w in words]
+    path = save_ink(ss, tmp_path / "own.jsonl")
+    rows = manifest_rows([(s, path) for s in ss], {"train": ["w0"], "val": ["w1"], "test": []})
+    out = train(cfg, rows, tmp_path / "run", log_fn=lambda *_: None)
+    assert out["stopped_on"] == "own" and 1 <= out["epochs_run"] <= 3
+    assert (tmp_path / "run" / "best.pt").exists() and (tmp_path / "run" / "log.csv").exists()
+    ck = torch.load(tmp_path / "run" / "best.pt", weights_only=False)
+    assert {"config", "git_commit", "feature_stats", "labels", "epoch"} <= set(ck)
+    assert isinstance(Recognizer.from_checkpoint(tmp_path / "run" / "best.pt").greedy(ss[0]), str)
+    # fine-tuning from the checkpoint keeps its feature statistics
+    out2 = train(cfg, rows, tmp_path / "ft", init=tmp_path / "run" / "best.pt",
+                 log_fn=lambda *_: None)
+    ck2 = torch.load(tmp_path / "ft" / "last.pt", weights_only=False)
+    assert ck2["feature_stats"] == ck["feature_stats"] and out2["epochs_run"] >= 1

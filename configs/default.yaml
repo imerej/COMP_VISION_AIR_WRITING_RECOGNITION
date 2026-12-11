@@ -11,6 +11,7 @@ paths:
   manifest: data/manifest.csv
   splits: data/splits.json
   results: reports/results.csv
+  runs: runs
   iamondb: null            # set to the user's IAM-OnDB download path (Prompt 7)
 
 charset:
@@ -95,8 +96,16 @@ model:
 
 train:
   lr: 1.0e-4
+  lr_scale: 1.0            # fine-tuning (Prompt 12): 0.3
   batch_size: 8
   grad_clip: 5.0           # TUNE
+  epochs: 50
+  patience: 10             # epochs without val CER improvement before stopping
+  sources: {own: 1.0}      # manifest source -> mixing weight, e.g. {iamondb: 0.7, own: 0.3}
+  augment_sources: []      # sources augmented on the fly, e.g. [iamondb]
+  samples_per_epoch: 0     # 0 = size of the training set
+  bucket_batches: 50       # batches per length-sorted chunk
+  num_workers: 0
 
 decode:
   beam_width: 10           # 10-25
