@@ -32,6 +32,8 @@ tracker:
   min_tracking_confidence: 0.5
   writing_hand_window_s: 0.5   # pick the hand whose index tip travelled furthest
   dominant_hand: Right         # writer's dominant hand, fallback for hand choice
+  dedupe_iou: 0.5              # TUNE: two detections whose boxes overlap more are one hand
+  dedupe_wrist: 0.5            # TUNE: ... or whose wrists are closer, in hand sizes (0->9)
 
 video:
   mirrored: auto           # auto | true | false

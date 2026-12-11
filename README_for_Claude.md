@@ -614,7 +614,7 @@ Ask the user to confirm readability. Save counts to `reports/segmentation/<id>.j
 Claude ticks a box when a prompt's "Done when" is met, then adds a dated entry below the list.
 
 - [x] Prompt 0: scaffold and environment
-- [ ] Prompt 1: landmarks from video
+- [x] Prompt 1: landmarks from video
 - [ ] Prompt 2: tracking review tools
 - [ ] Prompt 3: ink builder
 - [ ] Prompt 4: pen gesture and segmentation
