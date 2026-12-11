@@ -35,7 +35,8 @@ def main() -> int:
     out = args.out or resolve_path("reports/overlays") / f"{vid}.mp4"
     m = lm.meta
     frames = iter_frames(args.video, rotate=int(m.get("rotation") or 0) or None,
-                         max_seconds=m.get("max_seconds"), every_nth=int(m.get("every_nth") or 1))
+                         max_seconds=m.get("max_seconds"), every_nth=int(m.get("every_nth") or 1),
+                         retime=m.get("retime", "none"))
     frames = tqdm(frames, total=len(lm), desc=vid, unit="frame")
     stats = render_overlay(lm, frames, out, trail_ms=float(cfg["review"]["trail_ms"]))
     dump_config(cfg, out.parent / "render_overlay.config.yaml")

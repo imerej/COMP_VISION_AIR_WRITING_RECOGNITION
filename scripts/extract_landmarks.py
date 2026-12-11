@@ -69,7 +69,7 @@ def main() -> int:
             f"({s['mirroring']['reason']}, other-side labels "
             f"{100 * s['mirroring']['frac_labelled_other_side']:.1f}%), "
             f"rotation {s['rotation']} ({s['rotation_source']}), "
-            f"timestamps bumped {s['n_ts_bumped']} -> {out}"
+            f"timestamps bumped {s['n_ts_bumped']}, retime {s['retime']} -> {out}"
         )
         with open(out.with_suffix(".summary.json"), "w", encoding="utf-8") as f:
             json.dump({**s, "processing_fps": s["frames"] / wall}, f, indent=2)

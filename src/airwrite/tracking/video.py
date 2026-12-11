@@ -17,6 +17,19 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 VALID_ROTATIONS = (0, 90, 180, 270)
+RETIME_MODES = ("none", "nominal", "auto")
+# Recorders known to write synthetic, evenly spaced timestamps at the wrong rate.
+# guvcview: 29.7 ms steps (33.67 fps) on a 30 fps camera, checked 2026-12-11.
+BAD_CLOCK_ENCODERS = ("guvcview",)
+
+
+def resolve_retime(mode: str, encoder: str) -> str:
+    """'auto' becomes 'nominal' for known bad-clock recorders, else 'none'."""
+    if mode not in RETIME_MODES:
+        raise ValueError(f"retime must be one of {RETIME_MODES}, got {mode!r}")
+    if mode == "auto":
+        return "nominal" if any(b in encoder.lower() for b in BAD_CLOCK_ENCODERS) else "none"
+    return mode
 
 
 @dataclass
@@ -35,6 +48,8 @@ class VideoInfo:
     n_ts_bumped: int = 0
     first_t_ms: int | None = None
     last_t_ms: int | None = None
+    retime: str = "none"        # what was applied: none | nominal
+    encoder: str = ""
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -94,10 +109,13 @@ def iter_frames(
     every_nth: int = 1,
     backend: str = "auto",
     info: VideoInfo | None = None,
+    retime: str = "none",
 ) -> Iterator[tuple[np.ndarray, int]]:
     """Yield ``(rgb uint8 HxWx3, t_ms)`` with ``t_ms`` strictly increasing.
 
     ``rotate``: None or 0 uses container metadata; 90/180/270 forces a clockwise rotation.
+    ``retime``: 'nominal' replaces container timestamps by frame index x 1000 / nominal fps
+    (for recorders with a wrong clock); 'auto' does so only for known bad-clock encoders.
     ``max_seconds`` counts from the first frame. ``info`` is filled in while iterating.
     """
     path = Path(path)
@@ -109,7 +127,7 @@ def iter_frames(
     info.path = str(path)
     if backend in ("auto", "pyav"):
         try:
-            yield from _iter_pyav(path, rotate, max_seconds, every_nth, info)
+            yield from _iter_pyav(path, rotate, max_seconds, every_nth, info, retime)
             return
         except ImportError:
             if backend == "pyav":
@@ -119,7 +137,7 @@ def iter_frames(
                 raise
             log.warning("PyAV failed on %s (%s); falling back to OpenCV", path, e)
             info.notes.append(f"pyav failed: {type(e).__name__}: {e}")
-    yield from _iter_opencv(path, rotate, max_seconds, every_nth, info)
+    yield from _iter_opencv(path, rotate, max_seconds, every_nth, info, retime)
 
 
 def _accept(t_ms: int, i: int, info: VideoInfo, max_seconds, every_nth) -> bool | None:
@@ -133,7 +151,7 @@ def _accept(t_ms: int, i: int, info: VideoInfo, max_seconds, every_nth) -> bool 
     return i % every_nth == 0
 
 
-def _iter_pyav(path, rotate, max_seconds, every_nth, info):
+def _iter_pyav(path, rotate, max_seconds, every_nth, info, retime="none"):
     import av
 
     clock = MonotonicClock()
@@ -147,6 +165,11 @@ def _iter_pyav(path, rotate, max_seconds, every_nth, info):
         elif stream.duration and stream.time_base:
             info.duration_s = float(stream.duration * stream.time_base)
         info.est_frames = stream.frames or int(round(info.duration_s * info.nominal_fps))
+        meta = {k.lower(): v for k, v in (container.metadata or {}).items()}
+        info.encoder = meta.get("encoder", "")
+        info.retime = resolve_retime(retime, info.encoder)
+        if info.retime == "nominal" and info.nominal_fps <= 0:
+            raise ValueError(f"{path}: retime=nominal needs a nominal frame rate")
         rotation = None
         for i, frame in enumerate(container.decode(stream)):
             if rotation is None:
@@ -155,7 +178,9 @@ def _iter_pyav(path, rotate, max_seconds, every_nth, info):
                 else:
                     rotation, info.rotation_source = _pyav_rotation(stream, frame)
                 info.rotation = rotation
-            if frame.pts is not None:
+            if info.retime == "nominal":
+                t_ms = int(round(i * 1000.0 / info.nominal_fps))
+            elif frame.pts is not None:
                 t_ms = int(round(float(frame.pts * frame.time_base) * 1000.0))
             else:
                 t_ms = int(round((frame.time or 0.0) * 1000.0))
@@ -175,7 +200,7 @@ def _iter_pyav(path, rotate, max_seconds, every_nth, info):
         log.warning("%s: %d timestamps bumped to keep them increasing", path, info.n_ts_bumped)
 
 
-def _iter_opencv(path, rotate, max_seconds, every_nth, info):
+def _iter_opencv(path, rotate, max_seconds, every_nth, info, retime="none"):
     import cv2
 
     cap = cv2.VideoCapture(str(path))
@@ -186,6 +211,10 @@ def _iter_opencv(path, rotate, max_seconds, every_nth, info):
         info.backend = "opencv"
         info.nominal_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0)
         info.est_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        # OpenCV does not expose the encoder tag; 'auto' cannot detect bad clocks here
+        info.retime = "nominal" if retime == "nominal" else "none"
+        if retime == "auto":
+            info.notes.append("retime=auto not available with OpenCV; timestamps kept")
         if info.nominal_fps > 0:
             info.duration_s = info.est_frames / info.nominal_fps
         if rotate:
@@ -198,7 +227,10 @@ def _iter_opencv(path, rotate, max_seconds, every_nth, info):
             ok, bgr = cap.read()
             if not ok:
                 break
-            t_ms = clock(int(round(cap.get(cv2.CAP_PROP_POS_MSEC))))
+            if info.retime == "nominal" and info.nominal_fps > 0:
+                t_ms = clock(int(round(i * 1000.0 / info.nominal_fps)))
+            else:
+                t_ms = clock(int(round(cap.get(cv2.CAP_PROP_POS_MSEC))))
             acc = _accept(t_ms, i, info, max_seconds, every_nth)
             i += 1
             if acc is None:

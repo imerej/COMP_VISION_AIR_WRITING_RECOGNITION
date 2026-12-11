@@ -39,6 +39,7 @@ video:
   mirrored: auto           # auto | true | false
   mirror_auto_threshold: 0.8
   rotate: 0                # 0 | 90 | 180 | 270, overrides container metadata if non-zero
+  retime: auto             # none | nominal | auto (nominal for guvcview, whose clock runs ~11% fast)
 
 review:
   trail_ms: 2000           # fading fingertip trail in overlays

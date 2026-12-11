@@ -33,7 +33,8 @@ def extract_video(
 
     def frames():
         for item in iter_frames(video, rotate=rotate, max_seconds=max_seconds,
-                                every_nth=every_nth, info=info):
+                                every_nth=every_nth, info=info,
+                                retime=str(cfg["video"].get("retime", "none"))):
             if progress:
                 progress(1)
             yield item
@@ -54,6 +55,8 @@ def extract_video(
         "n_ts_bumped": info.n_ts_bumped,
         "rotation": info.rotation,
         "rotation_source": info.rotation_source,
+        "retime": info.retime,
+        "encoder": info.encoder,
         "mediapipe_version": mp.__version__,
         "model_path": str(model),
         "model_sha256": file_sha256(model),
@@ -76,5 +79,7 @@ def extract_video(
         "rotation_source": info.rotation_source,
         "n_ts_bumped": info.n_ts_bumped,
         "backend": info.backend,
+        "retime": info.retime,
+        "encoder": info.encoder,
     })
     return out, summary

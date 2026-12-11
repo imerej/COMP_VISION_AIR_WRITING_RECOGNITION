@@ -29,6 +29,7 @@ def write_video(path, n=20, fps=30, size=(160, 120), pts=None):
         s.width, s.height = size
         s.pix_fmt = "yuv420p"
         s.time_base = Fraction(1, 1000)
+        s.codec_context.time_base = Fraction(1, 1000)  # keep ms pts exactly as given
         rng = np.random.default_rng(0)
         for i in range(n):
             img = (rng.random((size[1], size[0], 3)) * 40).astype(np.uint8)  # dark noise
@@ -259,3 +260,20 @@ def test_dedupe_by_wrist_distance_but_keeps_two_real_hands():
     ], 640, 480)
     assert dedupe_hands(det, iou_threshold=0.5, wrist_threshold=0.5) == 1
     assert [len(x) for x in det.hands] == [1, 2]
+
+
+def test_retime_nominal_and_auto(tmp_path):
+    from airwrite.tracking.video import resolve_retime
+
+    path = tmp_path / "v.mkv"
+    write_video(path, n=10, fps=30, pts=[int(i * 29.7) for i in range(10)])  # fast clock
+    info = VideoInfo(path="")
+    t = [t for _, t in iter_frames(path, retime="nominal", info=info)]
+    assert t == [round(i * 1000 / 30) for i in range(10)] and info.retime == "nominal"
+    info = VideoInfo(path="")
+    t = [t for _, t in iter_frames(path, retime="auto", info=info)]
+    assert info.retime == "none" and t[1] - t[0] in (29, 30)  # not a known bad encoder
+    assert resolve_retime("auto", "Guvcview Muxer-2014.04") == "nominal"
+    assert resolve_retime("auto", "Lavf63.1.102") == "none"
+    with pytest.raises(ValueError):
+        resolve_retime("sometimes", "")
