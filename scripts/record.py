@@ -1,0 +1,248 @@
+"""Record labelled air-writing samples from the webcam.
+
+A mirrored preview shows the live fingertip trace, the prompt, a 3-2-1 countdown and a
+counter. Keys: SPACE start / stop a sample, R redo the last one, X flag the last one bad,
+N skip the prompt, Q quit. Each sample is saved as H.264 MKV with capture timestamps plus a
+metadata JSON in data/raw/rec/<writer>/. Recording resumes where the writer stopped.
+
+Usage:
+    python scripts/record.py --writer w01 --prompts prompts/words_v1_w01.txt \
+        --mode gesture --consent-id C001 [--camera 0] [--dominant-hand Right]
+
+Testing without a camera or window:
+    python scripts/record.py --writer t01 --prompts prompts/words_v1.txt --consent-id TEST \
+        --camera data/raw/test_chrono.mkv --headless --auto-seconds 2 --limit 3
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from airwrite.config import dump_config, load_config, resolve_path
+from airwrite.data.prompts import read_list
+from airwrite.data.recorder import (
+    RECORDER_VERSION,
+    SampleWriter,
+    Session,
+    next_index,
+    now_iso,
+    sample_paths,
+    write_meta,
+)
+
+
+class LiveTrace:
+    """MediaPipe LIVE_STREAM tracker; keeps the last tip positions for the preview."""
+
+    def __init__(self, cfg, maxlen=60):
+        from mediapipe.tasks.python import BaseOptions, vision
+
+        self.pts = deque(maxlen=maxlen)
+        self.lock = threading.Lock()
+        t = cfg["tracker"]
+        opts = vision.HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(resolve_path(t["model_path"]))),
+            running_mode=vision.RunningMode.LIVE_STREAM, num_hands=1,
+            min_hand_detection_confidence=t["min_hand_detection_confidence"],
+            min_hand_presence_confidence=t["min_hand_presence_confidence"],
+            min_tracking_confidence=t["min_tracking_confidence"],
+            result_callback=self._cb)
+        self.lmk = vision.HandLandmarker.create_from_options(opts)
+        self.last_ts = -1
+        self.present = False
+
+    def _cb(self, result, image, ts):
+        with self.lock:
+            if result.hand_landmarks:
+                p = result.hand_landmarks[0][8]
+                self.pts.append((p.x, p.y))
+                self.present = True
+            else:
+                self.present = False
+
+    def feed(self, rgb, t_ms):
+        import mediapipe as mp
+
+        ts = max(int(t_ms), self.last_ts + 1)
+        self.last_ts = ts
+        self.lmk.detect_async(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+
+    def close(self):
+        self.lmk.close()
+
+
+def draw(view, sess, trace, n_done, n_total, now, recording, flags_last):
+    h, w = view.shape[:2]
+    if trace is not None:
+        with trace.lock:
+            pts = list(trace.pts)
+            present = trace.present
+        for (a, b) in zip(pts[:-1], pts[1:], strict=False):
+            pa = (int((1 - a[0]) * w), int(a[1] * h))  # mirrored view
+            pb = (int((1 - b[0]) * w), int(b[1] * h))
+            cv2.line(view, pa, pb, (60, 60, 255), 3, cv2.LINE_AA)
+        if not present:
+            cv2.rectangle(view, (2, 2), (w - 3, h - 3), (0, 0, 255), 4)
+    prompt = sess.prompt or "(done)"
+    cv2.rectangle(view, (0, 0), (w, 70), (30, 30, 30), -1)
+    cv2.putText(view, prompt, (20, 52), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (255, 255, 255), 3,
+                cv2.LINE_AA)
+    cv2.putText(view, f"{n_done}/{n_total}", (w - 160, 45), cv2.FONT_HERSHEY_SIMPLEX, 1.0,
+                (200, 200, 200), 2, cv2.LINE_AA)
+    if sess.state == "countdown":
+        left = int(np.ceil(sess.countdown_left(now) / 1000))
+        cv2.putText(view, str(left), (w // 2 - 40, h // 2 + 40), cv2.FONT_HERSHEY_SIMPLEX, 4,
+                    (0, 220, 255), 8, cv2.LINE_AA)
+    if recording:
+        cv2.circle(view, (w - 40, 110), 15, (0, 0, 255), -1)
+    help_ = "SPACE start/stop  R redo  X flag bad  N skip  Q quit"
+    if flags_last:
+        help_ += f"   last: {','.join(flags_last)}"
+    cv2.putText(view, help_, (20, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2,
+                cv2.LINE_AA)
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("overrides", nargs="*")
+    p.add_argument("--writer", required=True)
+    p.add_argument("--prompts", type=Path, required=True)
+    p.add_argument("--mode", choices=("gesture", "connected"), default="gesture")
+    p.add_argument("--consent-id", required=True)
+    p.add_argument("--dominant-hand", choices=("Right", "Left"), default=None)
+    p.add_argument("--camera", default="0", help="camera index, or a video file for testing")
+    p.add_argument("--out", type=Path, default=None)
+    p.add_argument("--headless", action="store_true", help="no window (testing)")
+    p.add_argument("--auto-seconds", type=float, default=0.0,
+                   help="testing: start each sample at once and stop after this long")
+    p.add_argument("--limit", type=int, default=0, help="stop after this many samples")
+    p.add_argument("--no-trace", action="store_true")
+    p.add_argument("--config", default=None)
+    a = p.parse_args()
+    cfg = load_config(a.config, a.overrides)
+    root = a.out or resolve_path(cfg["paths"]["raw"]) / "rec"
+    prompts = read_list(a.prompts)
+    dom = a.dominant_hand or cfg["tracker"]["dominant_hand"]
+
+    is_file = not a.camera.isdigit()
+    cap = cv2.VideoCapture(a.camera if is_file else int(a.camera))
+    if not cap.isOpened():
+        print(f"cannot open camera {a.camera}", file=sys.stderr)
+        return 1
+    if not is_file:
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg["camera"]["width"])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg["camera"]["height"])
+        cap.set(cv2.CAP_PROP_FPS, cfg["camera"]["fps_request"])
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    nominal = float(cap.get(cv2.CAP_PROP_FPS) or 0)
+    cam_name = a.camera if is_file else f"/dev/video{a.camera}"
+    print(f"camera {cam_name}: {width}x{height}, nominal {nominal:.1f} fps")
+
+    start_idx = next_index(root, a.writer)
+    sess = Session(prompts, index=min(start_idx, len(prompts)))
+    if a.auto_seconds:
+        sess.countdown_ms = 0
+    trace = None if a.no_trace else LiveTrace(cfg)
+    dump_config(cfg, root / a.writer / "record.config.yaml")
+    writer, meta_cur, last_files, t_rec0 = None, None, [], 0.0
+    sample_no = start_idx
+    n_new = 0
+    fps_log = deque(maxlen=60)
+    t_start = time.monotonic()
+    try:
+        while True:
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            now = (cap.get(cv2.CAP_PROP_POS_MSEC) if is_file
+                   else (time.monotonic() - t_start) * 1000.0)
+            fps_log.append(now)
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            if trace is not None:
+                trace.feed(rgb, now)
+            acts = sess.tick(now)
+            if a.auto_seconds:
+                if sess.state == "idle" and not sess.finished:
+                    acts += sess.key(" ", now) + sess.tick(now)
+                elif sess.state == "recording" and now - t_rec0 >= a.auto_seconds * 1000:
+                    acts += sess.key(" ", now)
+            if not a.headless:
+                view = cv2.flip(bgr, 1)
+                draw(view, sess, trace, len(sess.saved), len(prompts), now, writer is not None,
+                     json.loads(last_files[-1][1].read_text())["flags"] if last_files else [])
+                cv2.imshow("record", view)
+                k = cv2.waitKey(1) & 0xFF
+                if k != 255:
+                    acts += sess.key(chr(k).lower(), now)
+            for act in acts:
+                if act[0] == "start":
+                    vid, js = sample_paths(root, a.writer, sample_no)
+                    writer = SampleWriter(vid, width, height)
+                    t_rec0 = now
+                    meta_cur = {
+                        "id": vid.stem, "writer": a.writer, "label": sess.prompt,
+                        "mode": a.mode, "camera": cam_name, "resolution": [width, height],
+                        "dominant_hand": dom, "flags": [], "consent_id": a.consent_id,
+                        "prompt_index": sess.index, "started_at": now_iso(),
+                        "video": vid.name, "recorder_version": RECORDER_VERSION,
+                        "nominal_fps": nominal,
+                    }
+                elif act[0] == "stop" and writer is not None:
+                    st = writer.close()
+                    meta_cur.update(st)
+                    vid, js = sample_paths(root, a.writer, sample_no)
+                    write_meta(js, meta_cur)
+                    last_files.append((vid, js))
+                    print(f"saved {vid.name}: \"{meta_cur['label']}\" {st['n_frames']} frames, "
+                          f"{st['measured_fps']:.1f} fps")
+                    writer, sample_no, n_new = None, sample_no + 1, n_new + 1
+                elif act[0] == "delete_last" and last_files:
+                    vid, js = last_files.pop()
+                    vid.unlink(missing_ok=True)
+                    js.unlink(missing_ok=True)
+                    sample_no -= 1
+                    print(f"deleted {vid.name} (redo)")
+                elif act[0] == "flag_last" and last_files:
+                    js = last_files[-1][1]
+                    m = json.loads(js.read_text())
+                    m["flags"] = sorted(set(m["flags"]) | {act[1]})
+                    js.write_text(json.dumps(m, indent=2))
+                    print(f"flagged {js.stem}: {m['flags']}")
+                elif act[0] == "quit":
+                    raise KeyboardInterrupt
+            if writer is not None:
+                writer.write(rgb, int(now))
+            if (a.limit and n_new >= a.limit) or (sess.finished and sess.state == "idle"):
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if writer is not None:
+            writer.abort()
+            print("unfinished sample discarded")
+        cap.release()
+        if trace is not None:
+            trace.close()
+        if not a.headless:
+            cv2.destroyAllWindows()
+    if len(fps_log) > 1:
+        print(f"preview loop rate (last frames): "
+              f"{(len(fps_log) - 1) * 1000 / (fps_log[-1] - fps_log[0]):.1f} fps")
+    print(f"{n_new} new sample(s) in {root / a.writer}; skipped prompts: {sess.skipped}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
