@@ -138,6 +138,10 @@ So in live mode, decode the current word, never the whole line.
   The archives include `lineStrokes-all.tar.gz` (stroke XML per line) and the transcriptions (`ascii-all`).
   Verify the file layout against the actual download.
 - WiTA (finger air-writing videos, Korean and English) is on Hugging Face as `yewon816/WiTA`, with no license stated. Ask the user before using it.
+  Tried 2026-12-12 with the user's OK (one participant): frames are 224x224 with ~6 frames per letter, and the fingertip paths are illegible, so it is not usable as ink.
+- UJI Pen Characters v2 (UCI dataset 177, CC BY 4.0, no registration): 60 writers, isolated pen-written characters, no timing.
+  Credit: Prat, Castro, Llorens, Marzal & Vilar (2008), https://doi.org/10.24432/C5FG8S.
+  `scripts/make_synth.py` chains its lowercase letters into synthetic air-style words (`source: synthetic`), used while IAM-OnDB is unavailable.
 - Reference results (Carbune et al. 2020, pen ink, IAM-OnDB test, 5×64 BiLSTM, Bézier input):
   5.9% CER and 18.6% WER without an LM, 4.0% CER and 10.6% WER with LM features.
   They trained with Adam at learning rate 1e-4, batch size 8, and dropout 0.5 after each LSTM layer.

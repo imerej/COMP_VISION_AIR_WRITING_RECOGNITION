@@ -26,7 +26,8 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("overrides", nargs="*")
-    p.add_argument("--manifest", type=Path, default=None)
+    p.add_argument("--manifest", type=Path, action="append", default=None,
+                   help="repeatable; rows of all manifests are combined")
     p.add_argument("--run-name", default=None)
     p.add_argument("--init", type=Path, default=None)
     p.add_argument("--max-samples", type=int, default=0)
@@ -38,7 +39,8 @@ def main() -> int:
         import torch
 
         torch.set_num_threads(a.threads)
-    rows = read_manifest(a.manifest or resolve_path(cfg["paths"]["manifest"]))
+    rows = [r for m in (a.manifest or [resolve_path(cfg["paths"]["manifest"])])
+            for r in read_manifest(m)]
     name = a.run_name or dt.datetime.now().strftime("%Y%m%d_%H%M%S")
     run = resolve_path(cfg["paths"]["runs"]) / name
     out = train(cfg, rows, run, a.init, a.max_samples)

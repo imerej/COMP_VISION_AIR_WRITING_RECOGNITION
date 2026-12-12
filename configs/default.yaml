@@ -134,6 +134,23 @@ eval:
   lowercase: true
   collapse_spaces: true
 
+synth:                   # synthetic air-style ink from UJI Pen Characters v2 (CC BY 4.0)
+  uji: data/external/uji/ujipenchars2.txt
+  out: data/ink/synth_uji.jsonl
+  manifest: data/manifest_synth.csv
+  n_train: 20000           # drawn by the 40 UJI training writers
+  n_val: 1000              # drawn by the 20 UJI test writers
+  xheight: [0.4, 0.65]     # hand units
+  speed: [1.3, 2.8]        # hand units / s
+  char_speed_jitter: 0.2
+  turn_slowdown: 1.5
+  letter_gap: [0.05, 0.3]  # x-heights
+  word_gap: [0.4, 1.2]     # x-heights
+  hover_s: [0.8, 2.0]
+  dt_ms: [25.0, 33.3, 50.0]
+  p_phrase: 0.25
+  p_random: 0.3
+
 augment:                 # Prompt 8; p = probability per sample (0 disables a transform)
   ar1_path: reports/augment/jitter_ar1.json   # fitted by scripts/fit_jitter.py
   hover_paths: {p: 0.0, bulge: 0.3}           # turn on for pen ink trained for connected mode

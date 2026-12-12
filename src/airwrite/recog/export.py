@@ -1,8 +1,9 @@
 """ONNX export of InkCTC (opset 17, dynamic time axis), parity check and CPU benchmark.
 
 The exported graph takes one unpadded sequence ``features [1, T, 5]`` and returns
-``log_probs [T, 1, C]``. Packing is only needed for padded batches, so the wrapper runs the
-LSTM directly; parity against the packed PyTorch model is checked on real lengths.
+``log_probs [T, 1, C]``. A single unpadded sequence needs no length handling, so the wrapper
+reverses time with a plain flip; parity against the batched PyTorch path is checked on real
+lengths.
 """
 
 from __future__ import annotations
@@ -24,11 +25,10 @@ MAX_IR_VERSION = 9  # README section 3: ORT 1.29 rejected IR 14
 class _Single(nn.Module):
     def __init__(self, m: InkCTC):
         super().__init__()
-        self.lstm, self.out = m.lstm, m.out
+        self.m = m
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        h, _ = self.lstm(x)
-        return self.out(h).log_softmax(-1).transpose(0, 1)
+        return self.m.out(self.m.encode(x)).log_softmax(-1).transpose(0, 1)
 
 
 def export_onnx(model: InkCTC, path: str | Path, opset: int = OPSET) -> Path:
@@ -62,7 +62,7 @@ def ort_session(path: str | Path, threads: int = 1):
 
 
 def parity(model: InkCTC, onnx_path: str | Path, feats: list[np.ndarray]) -> float:
-    """Largest absolute log-prob difference between PyTorch (packed) and ONNX Runtime."""
+    """Largest absolute log-prob difference between PyTorch (batched path) and ONNX Runtime."""
     sess = ort_session(onnx_path)
     model.eval()
     worst = 0.0
