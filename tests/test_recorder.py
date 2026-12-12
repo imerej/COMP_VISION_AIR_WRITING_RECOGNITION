@@ -118,3 +118,59 @@ def test_dropped_frames():
     assert dropped_frames(np.arange(10) * 33.0) == (0, 33.0)
     n, mx = dropped_frames(np.r_[0, 33, 66, 165, 198, 231.0])
     assert n == 2 and mx == 99
+
+
+def _run(s, timeline, step=33):
+    """timeline: list of (duration_ms, active). Returns [(time, action)]."""
+    out, now = [], 0.0
+    for dur, active in timeline:
+        end = now + dur
+        while now < end:
+            for act in s.tick(now) + s.observe(now, active):
+                out.append((now, act[0]))
+            now += step
+    return out
+
+
+def test_auto_stop_after_idle_and_next_countdown():
+    s = Session(["cat", "dog", "hi you"], countdown_ms=1000, auto_stop_ms=1000,
+                auto_stop_sentence_ms=3000, min_active_ms=300)
+    s.key(" ", 0)
+    acts = _run(s, [(1000, False), (800, True), (200, False), (300, True), (1200, False)])
+    names = [a for _, a in acts]
+    assert names == ["start", "stop"]          # 0.2 s letter lift does not stop it
+    t_stop = acts[1][0]
+    assert 3300 - 100 <= t_stop <= 3300 + 100  # ~1 s after the last activity (~2.3 s)
+    assert s.saved == [0] and s.state == "countdown" and s.prompt == "dog"
+
+
+def test_auto_stop_needs_some_writing_first():
+    s = Session(["cat"], countdown_ms=0, auto_stop_ms=1000, min_active_ms=300)
+    s.key(" ", 0)
+    acts = _run(s, [(5000, False), (100, True), (2000, False)])
+    assert [a for _, a in acts] == ["start"]   # idle start and a 0.1 s blip never stop it
+    assert s.state == "recording"
+
+
+def test_sentence_prompt_waits_longer():
+    s = Session(["hi you"], countdown_ms=0, auto_stop_ms=1000, auto_stop_sentence_ms=3000)
+    s.key(" ", 0)
+    acts = _run(s, [(600, True), (2000, False), (600, True), (3200, False)])
+    assert [a for _, a in acts] == ["start", "stop"]  # the 2 s word gap does not stop it
+    assert s.finished and s.state == "idle"           # last prompt: no next countdown
+
+
+def test_keys_during_countdown_pause_auto_flow():
+    s = Session(["a", "b", "c"], countdown_ms=1000, auto_stop_ms=1000)
+    s.key(" ", 0)
+    _run(s, [(1000, False), (500, True), (1100, False)])
+    assert s.state == "countdown" and s.saved == [0]
+    assert s.key("r", 3000) == [("delete_last",)]
+    assert s.state == "idle" and s.prompt == "a"
+    assert s.tick(10000) == []                 # stays paused until SPACE
+
+
+def test_auto_stop_off_by_default():
+    s = Session(["a"], countdown_ms=0)
+    s.key(" ", 0)
+    assert [a for _, a in _run(s, [(500, True), (5000, False)])] == ["start"]

@@ -6,6 +6,11 @@ closed / PALM / NO HAND) and pen-up travel is drawn thin and grey. The badge use
 thresholds as the offline segmenter but cannot back-date a switch, so it lags by up to
 gesture.min_hold_ms.
 
+Automatic flow (record.auto_stop_s): after 1 s without writing (3 s for sentences) the
+sample is saved and the countdown for the next word starts; an orange bar under the prompt
+fills while nothing is written. SPACE still stops a sample by hand; R / X / N during a
+countdown pause the flow (SPACE resumes). --no-auto turns it off.
+
 Keys: SPACE start / stop a sample, R redo the last one, X flag the last one bad,
 N skip the prompt, Q quit. Each sample is saved as H.264 MKV with capture timestamps plus a
 metadata JSON in data/raw/rec/<writer>/. Recording resumes where the writer stopped.
@@ -68,18 +73,41 @@ class LiveTrace:
         self.lmk = vision.HandLandmarker.create_from_options(opts)
         self.last_ts = -1
         self.present = False
+        # activity for the automatic stop: gesture mode = pen down; connected mode =
+        # fingertip moving faster than segment.v_pause (hand units / s)
+        self.v_pause = float(cfg["segment"]["v_pause"])
+        self.speed = 0.0
+        self._prev = None  # (t_ms, tip_px, hand_px)
 
     def _cb(self, result, image, ts):
         with self.lock:
             if result.hand_landmarks:
                 w = np.array([[q.x, q.y, q.z] for q in result.hand_world_landmarks[0]])
                 self.state = self.gesture.update(w, ts)
-                p = result.hand_landmarks[0][8]
+                lm = result.hand_landmarks[0]
+                p = lm[8]
                 self.pts.append((p.x, p.y, self.state))
                 self.present = True
+                wh = np.array([image.width, image.height], float)
+                tip = np.array([p.x, p.y]) * wh
+                hand = np.linalg.norm((np.array([lm[0].x, lm[0].y]) -
+                                       np.array([lm[9].x, lm[9].y])) * wh)
+                if self._prev is not None and ts > self._prev[0] and hand > 1:
+                    v = np.linalg.norm(tip - self._prev[1]) / hand / ((ts - self._prev[0]) / 1000)
+                    self.speed = 0.7 * self.speed + 0.3 * v  # light smoothing
+                self._prev = (ts, tip, hand)
             else:
                 self.state = self.gesture.update(None, ts)
                 self.present = False
+                self._prev, self.speed = None, 0.0
+
+    def active(self, gesture_mode: bool) -> bool:
+        from airwrite.ink.gesture import HandState
+
+        with self.lock:
+            if gesture_mode:
+                return self.state == HandState.WRITE
+            return self.present and self.speed > self.v_pause
 
     def feed(self, rgb, t_ms):
         import mediapipe as mp
@@ -140,6 +168,10 @@ def draw(view, sess, trace, n_done, n_total, now, recording, flags_last,
                     (0, 220, 255), 8, cv2.LINE_AA)
     if recording:
         cv2.circle(view, (w - 40, 110), 15, (0, 0, 255), -1)
+        if sess.auto_stop_ms > 0 and sess.active_ms >= sess.min_active_ms:
+            frac = min(1.0, sess.idle_ms(now) / sess.stop_timeout_ms())
+            if frac > 0.05:  # bar fills while nothing is written; full = next word
+                cv2.rectangle(view, (0, 70), (int(w * frac), 78), (0, 200, 255), -1)
     help_ = "SPACE start/stop  R redo  X flag bad  N skip  Q quit"
     if flags_last:
         help_ += f"   last: {','.join(flags_last)}"
@@ -163,6 +195,8 @@ def main() -> int:
                    help="testing: start each sample at once and stop after this long")
     p.add_argument("--limit", type=int, default=0, help="stop after this many samples")
     p.add_argument("--no-trace", action="store_true")
+    p.add_argument("--no-auto", action="store_true",
+                   help="no automatic stop: SPACE ends every sample")
     p.add_argument("--config", default=None)
     a = p.parse_args()
     cfg = load_config(a.config, a.overrides)
@@ -187,7 +221,16 @@ def main() -> int:
     print(f"camera {cam_name}: {width}x{height}, nominal {nominal:.1f} fps")
 
     start_idx = next_index(root, a.writer)
-    sess = Session(prompts, index=min(start_idx, len(prompts)))
+    rc = cfg["record"]
+    auto = 0.0 if (a.no_auto or a.no_trace) else float(rc["auto_stop_s"]) * 1000
+    sess = Session(prompts, index=min(start_idx, len(prompts)),
+                   countdown_ms=int(float(rc["countdown_s"]) * 1000), auto_stop_ms=auto,
+                   auto_stop_sentence_ms=float(rc["auto_stop_sentence_s"]) * 1000,
+                   min_active_ms=float(rc["min_active_s"]) * 1000,
+                   auto_next=bool(rc["auto_next"]))
+    if auto:
+        print(f"automatic stop after {rc['auto_stop_s']} s without writing "
+              f"({rc['auto_stop_sentence_s']} s for sentences); --no-auto to turn off")
     if a.auto_seconds:
         sess.countdown_ms = 0
     trace = None if a.no_trace else LiveTrace(cfg)
@@ -209,6 +252,8 @@ def main() -> int:
             if trace is not None:
                 trace.feed(rgb, now)
             acts = sess.tick(now)
+            if trace is not None and not a.auto_seconds:
+                acts += sess.observe(now, trace.active(a.mode == "gesture"))
             if a.auto_seconds:
                 if sess.state == "idle" and not sess.finished:
                     acts += sess.key(" ", now) + sess.tick(now)
