@@ -113,3 +113,15 @@ def test_compose_from_config_is_seeded():
     assert not np.array_equal(outs1[0], outs1[1])
     with pytest.raises(ValueError):
         A.jitter(np.zeros((3, 3)), np.random.default_rng(0))
+
+
+def test_join_strokes_keeps_word_gaps():
+    from airwrite.data.augment import join_strokes
+
+    # word 1: two strokes (second goes back left, like an i-dot); then a far word 2
+    pts = np.array([[0, 0, 0, 1], [1, 1, 10, 1], [0.8, 0.5, 20, 0], [0.5, -0.2, 30, 1],
+                    [2, 0, 40, 0], [4, 0, 50, 1], [5, 1, 60, 1]], float)
+    out = join_strokes(pts, np.random.default_rng(0), word_gap=0.25)
+    assert out[2, 3] == 1          # inside word 1: joined
+    assert out[4, 3] == 0          # gap to word 2: still pen-up
+    assert (out[:, :3] == pts[:, :3]).all()

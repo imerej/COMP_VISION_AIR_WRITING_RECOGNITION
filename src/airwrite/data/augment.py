@@ -74,6 +74,27 @@ def hover_paths(pts: np.ndarray, rng: np.random.Generator, bulge: float = 0.3,
 # --------------------------------------------------------------------------- (b) AR(1) jitter
 
 
+def join_strokes(pts: np.ndarray, rng: np.random.Generator,
+                 word_gap: float = 0.25) -> np.ndarray:
+    """Gesture-mode look for pen ink: pen-up gaps inside a word become pen-down (the finger
+    keeps writing until the hand closes). A gap counts as a word gap when the next stroke
+    starts more than ``word_gap`` x the ink height to the right of all ink so far; i-dots
+    and t-bars, which go back left, are joined. ``rng`` is unused (deterministic)."""
+    a = _check(pts)
+    runs = pen_runs(a[:, 3])
+    if len(runs) < 2:
+        return a
+    down = a[a[:, 3] == 1]
+    h = float(np.ptp(down[:, 1])) if len(down) > 1 else 1.0
+    right = a[runs[0][0]:runs[0][1], 0].max()
+    for (_, e0), (s1, e1) in zip(runs[:-1], runs[1:], strict=True):
+        nxt = a[s1:e1, 0]
+        if nxt.min() - right <= word_gap * h:
+            a[e0:s1, 3] = 1
+        right = max(right, nxt.max())
+    return a
+
+
 @dataclass
 class AR1:
     """x_t = phi x_{t-1} + e_t per axis, e_t ~ N(0, sigma^2). Units per frame."""
@@ -280,9 +301,11 @@ def from_config(acfg: dict, ar1: AR1 | None = None, seed: int | None = 0) -> Com
     from functools import partial
 
     steps: list[Step] = []
-    order = ["hover_paths", "affine", "speed", "drift", "dropout", "jitter", "stack_strokes"]
-    fns = {"hover_paths": hover_paths, "affine": affine, "speed": speed, "drift": drift,
-           "dropout": dropout, "jitter": jitter, "stack_strokes": stack_strokes}
+    order = ["join_strokes", "hover_paths", "affine", "speed", "drift", "dropout", "jitter",
+             "stack_strokes"]
+    fns = {"join_strokes": join_strokes, "hover_paths": hover_paths, "affine": affine,
+           "speed": speed, "drift": drift, "dropout": dropout, "jitter": jitter,
+           "stack_strokes": stack_strokes}
     for name in order:
         c = dict(acfg.get(name) or {})
         p = float(c.pop("p", 0.0))
