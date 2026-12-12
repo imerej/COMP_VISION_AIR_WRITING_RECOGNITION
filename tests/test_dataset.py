@@ -60,6 +60,14 @@ def test_splits_freeze_and_provisional():
     assert s3["test"] == s2["test"] and s3["val"] == s2["val"]  # frozen
 
 
+def test_old_small_splits_file_is_not_frozen():
+    old = {"train": ["w00"], "val": [], "test": []}  # pre-"provisional" file, 1 writer
+    s, _ = update_splits(old, ["w00", "w01"], seed=0)
+    assert s["provisional"]
+    s2, _ = update_splits(s, ["w00", "w01", "w02"], seed=0)
+    assert not s2["provisional"] and len(s2["test"]) >= 1
+
+
 # --------------------------------------------------------------------------- features
 
 
