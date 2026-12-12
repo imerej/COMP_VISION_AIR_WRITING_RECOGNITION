@@ -67,8 +67,8 @@ ink:
   resample_step: 0.05      # TUNE, hand units of arc length
 
 gesture:
-  theta_ext: 40.0          # TUNE, degrees: finger extended below this
-  theta_curl: 80.0         # TUNE, degrees: finger curled above this
+  theta_ext: 71.6          # TUNE, degrees: finger extended below this (live calibration 2026-12-12)
+  theta_curl: 106.7        # TUNE, degrees: finger curled above this
   min_hold_ms: 80          # TUNE: a new state must hold this long
   switch_drop_ms: 80       # TUNE: drop points +/- this around WRITE/HOVER switches
   hover_landmark: 5        # index MCP tracks hover
