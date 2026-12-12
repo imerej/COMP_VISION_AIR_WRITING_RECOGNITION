@@ -1,7 +1,12 @@
 """Record labelled air-writing samples from the webcam.
 
 A mirrored preview shows the live fingertip trace, the prompt, a 3-2-1 countdown and a
-counter. Keys: SPACE start / stop a sample, R redo the last one, X flag the last one bad,
+counter. In gesture mode a badge shows the pen state (PEN DOWN / PEN UP when the hand is
+closed / PALM / NO HAND) and pen-up travel is drawn thin and grey. The badge uses the same
+thresholds as the offline segmenter but cannot back-date a switch, so it lags by up to
+gesture.min_hold_ms.
+
+Keys: SPACE start / stop a sample, R redo the last one, X flag the last one bad,
 N skip the prompt, Q quit. Each sample is saved as H.264 MKV with capture timestamps plus a
 metadata JSON in data/raw/rec/<writer>/. Recording resumes where the writer stopped.
 
@@ -43,11 +48,15 @@ from airwrite.data.recorder import (
 class LiveTrace:
     """MediaPipe LIVE_STREAM tracker; keeps the last tip positions for the preview."""
 
-    def __init__(self, cfg, maxlen=60):
+    def __init__(self, cfg, maxlen=90):
         from mediapipe.tasks.python import BaseOptions, vision
 
-        self.pts = deque(maxlen=maxlen)
+        from airwrite.ink.gesture import GestureTracker, HandState
+
+        self.pts = deque(maxlen=maxlen)       # (x, y, HandState) in normalised image coords
         self.lock = threading.Lock()
+        self.gesture = GestureTracker(cfg["gesture"])
+        self.state = HandState.NONE
         t = cfg["tracker"]
         opts = vision.HandLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(resolve_path(t["model_path"]))),
@@ -63,10 +72,13 @@ class LiveTrace:
     def _cb(self, result, image, ts):
         with self.lock:
             if result.hand_landmarks:
+                w = np.array([[q.x, q.y, q.z] for q in result.hand_world_landmarks[0]])
+                self.state = self.gesture.update(w, ts)
                 p = result.hand_landmarks[0][8]
-                self.pts.append((p.x, p.y))
+                self.pts.append((p.x, p.y, self.state))
                 self.present = True
             else:
+                self.state = self.gesture.update(None, ts)
                 self.present = False
 
     def feed(self, rgb, t_ms):
@@ -80,18 +92,42 @@ class LiveTrace:
         self.lmk.close()
 
 
-def draw(view, sess, trace, n_done, n_total, now, recording, flags_last):
+PEN_BADGES = {  # HandState value -> (text, BGR colour)
+    0: ("NO HAND", (80, 80, 80)),
+    1: ("PEN DOWN", (40, 40, 220)),
+    2: ("PEN UP (hand closed)", (200, 140, 40)),
+    3: ("PALM: end of line", (40, 170, 40)),
+}
+
+
+def draw_pen_badge(view, state: int) -> None:
+    text, col = PEN_BADGES.get(state, ("?", (80, 80, 80)))
+    h = view.shape[0]
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)
+    x0, y0 = 20, h - 90
+    cv2.rectangle(view, (x0 - 10, y0 - th - 14), (x0 + tw + 10, y0 + 12), col, -1)
+    cv2.putText(view, text, (x0, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2,
+                cv2.LINE_AA)
+
+
+def draw(view, sess, trace, n_done, n_total, now, recording, flags_last,
+         gesture_mode=True):
     h, w = view.shape[:2]
     if trace is not None:
         with trace.lock:
             pts = list(trace.pts)
-            present = trace.present
+            present, state = trace.present, trace.state
         for (a, b) in zip(pts[:-1], pts[1:], strict=False):
             pa = (int((1 - a[0]) * w), int(a[1] * h))  # mirrored view
             pb = (int((1 - b[0]) * w), int(b[1] * h))
-            cv2.line(view, pa, pb, (60, 60, 255), 3, cv2.LINE_AA)
+            if gesture_mode and b[2] != 1:  # pen up: thin grey
+                cv2.line(view, pa, pb, (170, 170, 170), 1, cv2.LINE_AA)
+            else:
+                cv2.line(view, pa, pb, (60, 60, 255), 3, cv2.LINE_AA)
         if not present:
             cv2.rectangle(view, (2, 2), (w - 3, h - 3), (0, 0, 255), 4)
+        if gesture_mode:
+            draw_pen_badge(view, int(state))
     prompt = sess.prompt or "(done)"
     cv2.rectangle(view, (0, 0), (w, 70), (30, 30, 30), -1)
     cv2.putText(view, prompt, (20, 52), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (255, 255, 255), 3,
@@ -181,7 +217,8 @@ def main() -> int:
             if not a.headless:
                 view = cv2.flip(bgr, 1)
                 draw(view, sess, trace, len(sess.saved), len(prompts), now, writer is not None,
-                     json.loads(last_files[-1][1].read_text())["flags"] if last_files else [])
+                     json.loads(last_files[-1][1].read_text())["flags"] if last_files else [],
+                     gesture_mode=a.mode == "gesture")
                 cv2.imshow("record", view)
                 k = cv2.waitKey(1) & 0xFF
                 if k != 255:

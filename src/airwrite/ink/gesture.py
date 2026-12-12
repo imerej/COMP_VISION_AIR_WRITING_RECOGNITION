@@ -115,3 +115,49 @@ def hand_states(lm: Landmarks, gesture_cfg: dict) -> tuple[np.ndarray, np.ndarra
     raw = raw_states(lm.present, ext)
     states = debounce(raw, lm.t_ms, float(gesture_cfg["min_hold_ms"]))
     return states, bends
+
+
+class GestureTracker:
+    """Frame-by-frame version of ``hand_states`` for live use (recorder preview, live demo).
+
+    Same hysteresis and hold time, but a switch can only be reported once the new state has
+    held ``min_hold_ms``: it cannot be back-dated, so live output lags the offline result by
+    up to ``min_hold_ms`` around each switch. NONE still takes effect at once.
+    """
+
+    def __init__(self, gesture_cfg: dict):
+        self.theta_ext = float(gesture_cfg["theta_ext"])
+        self.theta_curl = float(gesture_cfg["theta_curl"])
+        self.min_hold = float(gesture_cfg["min_hold_ms"])
+        self.ext: list[bool | None] = [None] * 4
+        self.state = HandState.NONE
+        self.cand: int | None = None
+        self.cand_t = 0.0
+        self.bends = np.full(4, np.nan)
+
+    def update(self, world: np.ndarray | None, t_ms: float) -> HandState:
+        """``world``: [21, 3] world landmarks, or None when no hand is detected."""
+        if world is None:
+            self.state, self.cand = HandState.NONE, None
+            return self.state
+        self.bends = finger_bends(np.asarray(world, float)[None])[0]
+        mid = 0.5 * (self.theta_ext + self.theta_curl)
+        for j, b in enumerate(self.bends):
+            if not np.isfinite(b):
+                continue
+            if self.ext[j] is None:
+                self.ext[j] = bool(b < mid)
+            elif b < self.theta_ext:
+                self.ext[j] = True
+            elif b > self.theta_curl:
+                self.ext[j] = False
+        ext = np.array([[bool(e) for e in self.ext]])
+        r = int(raw_states(np.array([True]), ext)[0])
+        if r < 0 or r == self.state:
+            self.cand = None
+            return self.state
+        if self.cand != r:
+            self.cand, self.cand_t = r, t_ms
+        if t_ms - self.cand_t >= self.min_hold or self.state == HandState.NONE:
+            self.state, self.cand = HandState(r), None
+        return self.state

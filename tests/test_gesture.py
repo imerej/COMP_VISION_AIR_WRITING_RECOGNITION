@@ -229,3 +229,41 @@ def test_labels_only_when_counts_match(label, n_words, expect_labels):
     assert [s.label for s in samples] == expect_labels
     if expect_labels == [""]:
         assert "label_count_mismatch" in samples[0].meta["flags"]
+
+
+def test_streaming_tracker_matches_offline_up_to_hold_lag():
+    from airwrite.ink.gesture import GestureTracker, HandState, hand_states
+    from airwrite.io.schemas import Landmarks
+
+    rng = np.random.default_rng(3)
+    # alternate WRITE (index straight) and HOVER (index curled) with noisy bends, gaps of NONE
+    plan = [("w", 40), ("h", 25), ("w", 3), ("h", 20), ("none", 5), ("w", 30), ("p", 15)]
+    worlds, present = [], []
+    for kind, n in plan:
+        for _ in range(n):
+            if kind == "none":
+                worlds.append(np.zeros((21, 3)))
+                present.append(False)
+                continue
+            curl = {"w": [0, 1, 1, 1], "h": [1, 1, 1, 1], "p": [0, 0, 0, 0]}[kind]
+            bends = [150.0 if c else 35.0 for c in curl] + rng.normal(0, 12, 4)
+            worlds.append(world_hand(bends))
+            present.append(True)
+    n = len(worlds)
+    t = np.arange(n) * 33
+    lm = Landmarks.empty(n, 1280, 720)
+    lm.t_ms[:] = t
+    lm.present[:] = present
+    lm.lm_world[:] = np.asarray(worlds, np.float32)
+    cfg = {"theta_ext": 71.6, "theta_curl": 106.7, "min_hold_ms": 80}
+    offline, _ = hand_states(lm, cfg)
+    tr = GestureTracker(cfg)
+    live = np.array([tr.update(w if p else None, ti) for w, p, ti in zip(worlds, present, t,
+                                                                           strict=True)])
+    assert set(np.unique(live)) <= {s.value for s in HandState}
+    diff = np.flatnonzero(live != offline)
+    # every disagreement is a not-yet-confirmed switch: live catches up within the hold time
+    for i in diff:
+        later = np.flatnonzero((t > t[i]) & (t <= t[i] + 80 + 33) & (live == offline[i]))
+        assert len(later), f"frame {i}: live {live[i]} offline {offline[i]}"
+    assert len(diff) < 0.15 * n
