@@ -1,7 +1,7 @@
 # Consent form: air-writing recordings
 
 **Project:** Air-writing to text (research prototype)
-**Contact:** ______________________ (name, email)
+**Contact:** ______________________, email: ______________________
 **Consent id:** ______ (written into every sample's metadata as `consent_id`)
 
 ## What we ask you to do
@@ -29,7 +29,7 @@ for about 10 to 30 minutes. You can stop at any time without giving a reason.
 
 ## Retention and deletion
 
-- Videos are kept for at most ____ months after the end of the project, then deleted.
+- Videos are kept for at most 1 month after the end of the project, then deleted.
   Landmarks and trajectories (no images) may be kept longer for research.
 - You can ask for all your data to be deleted at any time by giving your writer code or
   consent id to the contact above. Deletion is done within 30 days. Models already trained
