@@ -163,7 +163,7 @@ class InkSample:
 
     @property
     def duration_ms(self) -> float:
-        return float(self.points[-1][2]) if self.points else 0.0
+        return float(self.points[-1][2]) if len(self.points) else 0.0
 
     def to_array(self) -> np.ndarray:
         """Points as float64 ``[N, 4]``."""

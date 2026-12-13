@@ -36,13 +36,18 @@ class CharEncoder:
         return "".join(self.labels[i] for i in ids if i > 0)
 
 
-def load_samples(paths: list[str | Path], ids: set[str] | None = None) -> dict[str, InkSample]:
+def load_samples(paths: list[str | Path], ids: set[str] | None = None,
+                 compact: bool = True) -> dict[str, InkSample]:
+    """Samples by id. With ``compact`` the points become a float32 [N, 4] array instead of
+    nested Python lists (about 15x less memory; ``to_array`` and ``n_points`` still work)."""
     from airwrite.config import resolve_path
 
     out: dict[str, InkSample] = {}
     for p in dict.fromkeys(str(resolve_path(x)) for x in paths):
         for s in iter_ink(p):
             if ids is None or s.id in ids:
+                if compact:
+                    s.points = np.asarray(s.points, dtype=np.float32).reshape(-1, 4)
                 out[s.id] = s
     return out
 

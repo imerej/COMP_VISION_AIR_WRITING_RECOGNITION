@@ -183,8 +183,12 @@ def train(cfg: dict, rows: list[dict], run_dir: str | Path, init: str | Path | N
                         num_workers=int(tcfg.get("num_workers", 0)))
 
     val_sets = {}
+    val_max = int(tcfg.get("val_max_per_source", 0))
     for s in sorted({r["source"] for r in rows if r["split"] == "val"}):
         vr = [r for r in rows if r["split"] == "val" and r["source"] == s]
+        if s != "own" and val_max and len(vr) > val_max:
+            # fixed subset (same every epoch) to bound memory and evaluation time
+            vr = list(np.random.default_rng(seed).permutation(vr)[:val_max])
         ds = InkDataset(vr, enc, norm, dtc, stats)
         if len(ds):
             val_sets[s] = ds

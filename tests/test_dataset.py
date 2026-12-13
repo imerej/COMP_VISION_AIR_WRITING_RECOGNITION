@@ -5,7 +5,7 @@ from torch.utils.data import DataLoader
 
 from airwrite.config import load_config
 from airwrite.data.build import datasheet
-from airwrite.data.datasets import CharEncoder, InkDataset, pad_collate
+from airwrite.data.datasets import CharEncoder, InkDataset, load_samples, pad_collate
 from airwrite.data.manifest import (
     make_splits,
     manifest_rows,
@@ -130,3 +130,13 @@ def test_datasheet_mentions_counts():
     rows = manifest_rows([(s, "x") for s in ss], {"train": ["w1"], "val": [], "test": []})
     md = datasheet(rows, {s.id: s for s in ss}, {"train": ["w1"], "val": [], "test": []})
     assert "| w1 | train | 2 |" in md and "Letters never written" in md
+
+
+def test_load_samples_compact_matches_lists(tmp_path):
+    s = sample(0, "w01")
+    save_ink([s], tmp_path / "a.jsonl")
+    full = load_samples([tmp_path / "a.jsonl"], compact=False)["w01_0"]
+    comp = load_samples([tmp_path / "a.jsonl"])["w01_0"]
+    assert isinstance(comp.points, np.ndarray) and comp.points.dtype == np.float32
+    assert comp.n_points == full.n_points and comp.duration_ms == full.duration_ms
+    np.testing.assert_allclose(ink_features(comp), ink_features(full), atol=1e-5)

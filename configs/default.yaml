@@ -108,6 +108,7 @@ train:
   grad_clip: 5.0           # TUNE
   epochs: 50
   patience: 10             # epochs without val CER improvement before stopping
+  val_max_per_source: 0    # >0: fixed random subset of each non-own val source
   sources: {own: 1.0}      # manifest source -> mixing weight, e.g. {iamondb: 0.7, own: 0.3}
   augment_sources: []      # sources augmented on the fly, e.g. [iamondb]
   samples_per_epoch: 0     # 0 = size of the training set
