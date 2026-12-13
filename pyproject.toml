@@ -24,6 +24,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
+# pyctcdecode pins numpy<2: install it with --no-deps (README section 3); kenlm compiles C++
+decode = ["pygtrie", "kenlm @ https://github.com/kpu/kenlm/archive/master.zip"]
+rescore = ["transformers"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

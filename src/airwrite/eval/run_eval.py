@@ -5,6 +5,8 @@ Systems:
     empty     always "" (sanity floor: CER = 1)
     dollar_p  $P on single-letter samples, templates from the train split's single letters
     greedy    BiLSTM-CTC checkpoint (``--checkpoint``), greedy decoding
+    beam      checkpoint + CTC beam search with the KenLM word LM (``decode.*`` in the config)
+    beam_nolm checkpoint + CTC beam search without an LM
 
 Usage:
     python -m airwrite.eval.run_eval --system dollar_p --split test [--manifest data/manifest.csv]
@@ -54,6 +56,14 @@ def system_hyps(system: str, rows: list[dict], manifest: Path, args, cfg) -> dic
 
         rec = Recognizer.from_checkpoint(args.checkpoint)
         return {i: rec.greedy(s) for i, s in samples.items()}
+    if system in ("beam", "beam_nolm"):
+        from airwrite.decode.beam import BeamDecoder
+        from airwrite.recog.infer import Recognizer
+
+        rec = Recognizer.from_checkpoint(args.checkpoint)
+        dec = BeamDecoder.from_config(cfg, use_lm=system == "beam")
+        return {i: dec.best(rec.log_probs(s)) if s.n_points else ""
+                for i, s in samples.items()}
     raise SystemExit(f"unknown system {system!r}")
 
 
@@ -67,6 +77,7 @@ def main(argv=None) -> int:
     p.add_argument("--hyps", type=Path, default=None)
     p.add_argument("--checkpoint", type=Path, default=None)
     p.add_argument("--notes", default="")
+    p.add_argument("--tag", default="", help="suffix for the per-sample output files")
     p.add_argument("--no-append", action="store_true")
     p.add_argument("--config", default=None)
     a = p.parse_args(argv)
@@ -83,8 +94,9 @@ def main(argv=None) -> int:
     norm = {k: cfg["eval"][k] for k in ("lowercase", "collapse_spaces")}
     res = evaluate(refs, hyps, **norm)
     out = resolve_path("reports/eval")
-    write_sample_rows(out / f"{a.system}_{a.split}.csv", res["scores"])
-    dump_config(cfg, out / f"{a.system}_{a.split}.config.yaml")
+    stem = f"{a.system}_{a.split}" + (f"_{a.tag}" if a.tag else "")
+    write_sample_rows(out / f"{stem}.csv", res["scores"])
+    dump_config(cfg, out / f"{stem}.config.yaml")
     print(f"{a.system} on {a.split}: CER {res['cer']:.4f} {res['cer_ci']}, "
           f"WER {res['wer']:.4f} {res['wer_ci']}, {res['n_samples']} samples, "
           f"{res['n_writers']} writers, {len(res['missing'])} without hypothesis")

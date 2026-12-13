@@ -13,3 +13,4 @@ runs/
 models/*
 !models/README.md
 models/lm/
+/third_party/
