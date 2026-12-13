@@ -41,7 +41,7 @@ class BeamDecoder:
 
     def reset_params(self, alpha: float, beta: float) -> None:
         """Change LM weights without reloading the model."""
-        self.decoder.reset_params(alpha=alpha, beta=beta)
+        self.decoder.reset_params(alpha=float(alpha), beta=float(beta))
 
     def _beams(self, log_probs: np.ndarray, beam_width: int | None = None):
         lp = np.ascontiguousarray(log_probs, dtype=np.float32)

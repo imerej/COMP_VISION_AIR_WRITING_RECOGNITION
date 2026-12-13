@@ -116,10 +116,10 @@ train:
   num_workers: 0
 
 decode:
-  beam_width: 10           # 10-25
+  beam_width: 25           # tuned on own val (reports/decode/tune.json)
   nbest: 10
-  alpha: 0.5               # TUNE
-  beta: 1.5                # TUNE
+  alpha: 0.25              # tuned on own val
+  beta: 1.5                # tuned on own val
   lm_path: models/lm/lm.binary
   unigrams_path: models/lm/unigrams.txt
 
