@@ -125,3 +125,11 @@ def test_join_strokes_keeps_word_gaps():
     assert out[2, 3] == 1          # inside word 1: joined
     assert out[4, 3] == 0          # gap to word 2: still pen-up
     assert (out[:, :3] == pts[:, :3]).all()
+
+
+def test_speed_shortens_long_pauses():
+    # two strokes 15 min apart (as in IAM-OnDB j01-049-02) must not explode in length
+    t = np.r_[np.arange(50) * 10.0, 900_000 + np.arange(50) * 10.0]
+    pts = np.column_stack([np.linspace(0, 1, 100), np.zeros(100), t, np.ones(100)])
+    out = A.speed(pts, np.random.default_rng(0), change=0.3, rates_hz=[60.0])
+    assert len(out) < 200

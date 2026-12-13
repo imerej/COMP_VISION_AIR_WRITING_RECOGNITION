@@ -213,11 +213,17 @@ def resample_time(pts: np.ndarray, rate_hz: float) -> np.ndarray:
 
 
 def speed(pts: np.ndarray, rng: np.random.Generator, change: float = 0.3,
-          rates_hz: Sequence[float] = (30.0, 60.0)) -> np.ndarray:
-    """Play the ink ±``change`` faster or slower, then resample to one of ``rates_hz``."""
+          rates_hz: Sequence[float] = (30.0, 60.0), max_gap_ms: float = 1000.0) -> np.ndarray:
+    """Play the ink ±``change`` faster or slower, then resample to one of ``rates_hz``.
+
+    Time gaps longer than ``max_gap_ms`` are shortened first: a long pause (IAM-OnDB has a
+    line with an 18 min pause) would otherwise become tens of thousands of resampled points.
+    Features clip dt at ``features.dt_clip_s`` anyway, so nothing is lost."""
     a = _check(pts)
     if not len(a):
         return a
+    d = np.minimum(np.diff(a[:, 2]), max_gap_ms)
+    a[1:, 2] = a[0, 2] + np.cumsum(d)
     f = rng.uniform(1 - change, 1 + change)
     a[:, 2] = a[0, 2] + (a[:, 2] - a[0, 2]) / f
     return resample_time(a, float(rng.choice(np.asarray(rates_hz))))

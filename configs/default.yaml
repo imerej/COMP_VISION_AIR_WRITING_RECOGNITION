@@ -157,7 +157,7 @@ augment:                 # Prompt 8; p = probability per sample (0 disables a tr
   join_strokes: {p: 0.0, word_gap: 0.25}      # pen ink -> gesture look: pen down inside words
   hover_paths: {p: 0.0, bulge: 0.3}           # turn on for pen ink trained for connected mode
   affine: {p: 0.8, rotate_deg: 10.0, slant_deg: 15.0, scale: 0.2}
-  speed: {p: 0.5, change: 0.3, rates_hz: [30.0, 60.0]}
+  speed: {p: 0.5, change: 0.3, rates_hz: [30.0, 60.0], max_gap_ms: 1000.0}
   drift: {p: 0.3, amplitude: 0.3}
   dropout: {p: 0.3, rate: 0.02, max_gap: 4}
   jitter: {p: 0.8, scale: 1.0, strength: [0.5, 1.5]}
