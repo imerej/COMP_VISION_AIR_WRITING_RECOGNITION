@@ -28,7 +28,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from airwrite.ink.gesture import GestureTracker, HandState
+from airwrite.ink.gesture import GestureTracker, HandState, closing_onset
 from airwrite.ink.segment import trim_sample
 from airwrite.io.schemas import InkSample
 from airwrite.tracking.hands import LABEL_TO_INT, Detections, HandObs, select_and_build
@@ -150,6 +150,24 @@ class OnnxRecognizer:
         return (nb[0][0] if nb else ""), nb
 
 
+def backdate_trace(trace, max_ms: float, tol_deg: float) -> None:
+    """Display version of ``gesture.backdate_pen_up``: once the hand is seen closed, turn the
+    trailing WRITE points drawn while the index finger was closing into hover."""
+    if max_ms <= 0 or len(trace) < 2:
+        return
+    tr = list(trace)
+    k = len(tr)  # the switch is after the last point
+    while k > 0 and tr[k - 1][2] != HandState.WRITE:
+        k -= 1
+    if k == 0:
+        return
+    t = np.array([p[3] for p in tr[:k]] + [tr[k - 1][3] + 1.0])
+    bend = np.array([p[4] for p in tr[:k]] + [np.nan])
+    on = closing_onset(bend, t, k, max_ms, tol_deg)
+    for p in tr[on:k]:
+        p[2] = int(HandState.HOVER)
+
+
 # --------------------------------------------------------------------------- app state
 
 
@@ -159,7 +177,7 @@ class LiveState:
     tentative: str = ""
     hand_state: int = 0
     hand_present: bool = False
-    trace: deque = field(default_factory=lambda: deque(maxlen=400))  # (x, y, state) normalised
+    trace: deque = field(default_factory=lambda: deque(maxlen=400))  # [x, y, state, t, bend]
     fps: float = 0.0
     lat: dict = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -202,6 +220,9 @@ class LiveApp:
         self.lmk = vision.HandLandmarker.create_from_options(opts)
         self.last_ts = -1
         self.prev_tips: dict[int, np.ndarray] = {}
+        self.prev_state = HandState.NONE
+        self.backdate_ms = float(cfg["live"].get("display_backdate_ms", 0.0))
+        self.backdate_tol = float(cfg["gesture"].get("backdate_tol_deg", 2.0))
         self.worker = threading.Thread(target=self._recognize_loop, daemon=True)
         self.worker.start()
 
@@ -244,9 +265,13 @@ class LiveApp:
         with self.state.lock:
             self.state.hand_state, self.state.hand_present = int(st), h is not None
             if h is not None and self.buf.started:
-                self.state.trace.append((float(h.lm_img[8, 0]), float(h.lm_img[8, 1]), int(st)))
+                self.state.trace.append([float(h.lm_img[8, 0]), float(h.lm_img[8, 1]), int(st),
+                                         float(ts), float(self.gesture.bends[0])])
+            if self.prev_state == HandState.WRITE and st == HandState.HOVER:
+                backdate_trace(self.state.trace, self.backdate_ms, self.backdate_tol)
             if cap is not None:
                 self.state.lat["capture_to_landmarks_ms"] = t_cb - cap
+        self.prev_state = st
         if cap is not None:
             self.fw.writerow(["frame", ts, round(t_cb - cap, 2), "", "", "", ""])
         if ev == "end":
@@ -337,7 +362,7 @@ def draw(frame: np.ndarray, st: LiveState, mirror: bool, debug: bool) -> np.ndar
         trace = list(st.trace)
         committed, tentative = " ".join(st.committed), st.tentative
         hs, present, fps, lat = st.hand_state, st.hand_present, st.fps, dict(st.lat)
-    for (x0, y0, _s0), (x1, y1, s1) in zip(trace, trace[1:], strict=False):
+    for (x0, y0, *_), (x1, y1, s1, *_) in zip(trace, trace[1:], strict=False):
         if mirror:
             x0, x1 = 1 - x0, 1 - x1
         down = s1 == HandState.WRITE

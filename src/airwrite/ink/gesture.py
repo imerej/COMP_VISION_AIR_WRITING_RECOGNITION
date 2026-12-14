@@ -108,12 +108,43 @@ def debounce(raw: np.ndarray, t_ms: np.ndarray, min_hold_ms: float) -> np.ndarra
     return out
 
 
+def closing_onset(index_bend: np.ndarray, t_ms: np.ndarray, k: int, max_ms: float,
+                  tol_deg: float = 2.0) -> int:
+    """First frame of the index-finger closing that ends at frame ``k`` (the first non-WRITE
+    frame): the frame after the last one, within ``max_ms`` before ``k``, where the bend was
+    still within ``tol_deg`` of its smallest value in that window (finger most extended)."""
+    win = np.flatnonzero((t_ms < t_ms[k]) & (t_ms >= t_ms[k] - max_ms))
+    win = win[np.isfinite(index_bend[win])]
+    if not win.size:
+        return k
+    low = index_bend[win].min() + tol_deg
+    return int(win[index_bend[win] <= low][-1]) + 1
+
+
+def backdate_pen_up(states: np.ndarray, bends: np.ndarray, t_ms: np.ndarray, max_ms: float,
+                    tol_deg: float = 2.0) -> np.ndarray:
+    """Move each WRITE -> HOVER switch back to where the index finger started to close.
+
+    Closing the hand takes ~200 ms before the bend crosses ``theta_curl``; meanwhile the tip
+    moves (median 0.37 hand units in the w01 recordings) and would be drawn as ink."""
+    out = states.copy()
+    if max_ms <= 0:
+        return out
+    for k in np.flatnonzero((states[:-1] == HandState.WRITE) & (states[1:] == HandState.HOVER)) + 1:
+        on = closing_onset(bends[:, 0], t_ms, k, max_ms, tol_deg)
+        out[on:k] = HandState.HOVER
+    return out
+
+
 def hand_states(lm: Landmarks, gesture_cfg: dict) -> tuple[np.ndarray, np.ndarray]:
     """Debounced per-frame HandState and the [N, 4] bends."""
     bends = finger_bends(lm.lm_world)
     ext = extended_flags(bends, float(gesture_cfg["theta_ext"]), float(gesture_cfg["theta_curl"]))
     raw = raw_states(lm.present, ext)
     states = debounce(raw, lm.t_ms, float(gesture_cfg["min_hold_ms"]))
+    states = backdate_pen_up(states, bends, lm.t_ms,
+                             float(gesture_cfg.get("backdate_close_ms", 0.0)),
+                             float(gesture_cfg.get("backdate_tol_deg", 2.0)))
     return states, bends
 
 

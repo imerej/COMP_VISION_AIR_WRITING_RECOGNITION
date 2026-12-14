@@ -267,3 +267,30 @@ def test_streaming_tracker_matches_offline_up_to_hold_lag():
         later = np.flatnonzero((t > t[i]) & (t <= t[i] + 80 + 33) & (live == offline[i]))
         assert len(later), f"frame {i}: live {live[i]} offline {offline[i]}"
     assert len(diff) < 0.15 * n
+
+
+def test_backdate_pen_up_moves_switch_to_closing_onset():
+    import numpy as np
+
+    from airwrite.ink.gesture import HandState, backdate_pen_up
+
+    t = np.arange(20) * 50.0
+    st = np.array([HandState.WRITE] * 12 + [HandState.HOVER] * 8, np.int8)
+    bends = np.zeros((20, 4))
+    bends[:, 0] = [30] * 8 + [40, 60, 80, 100] + [120] * 8   # closing starts after frame 7
+    out = backdate_pen_up(st, bends, t, max_ms=400)
+    assert list(out[:8]) == [HandState.WRITE] * 8 and (out[8:] == HandState.HOVER).all()
+    assert (backdate_pen_up(st, bends, t, max_ms=0) == st).all()
+    short = backdate_pen_up(st, bends, t, max_ms=100)   # window: only the last 100 ms
+    assert (short[:11] == HandState.WRITE).all() and (short[11:] == HandState.HOVER).all()
+
+
+def test_edge_pen_down_ignores_blips():
+    import numpy as np
+
+    from airwrite.ink.segment import edge_pen_down
+
+    pen = np.array([1, 0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0])
+    assert edge_pen_down(pen, 3) == (3, 10)
+    assert edge_pen_down(pen, 0) == (0, 13)
+    assert edge_pen_down(np.array([0, 1, 0]), 3) == (1, 1)   # a lone run is kept

@@ -51,3 +51,14 @@ def test_word_buffer_preroll():
     for t in range(2000, 3000, 50):
         buf.add(t, [])
     assert buf.t[0] >= 1450 and buf.t[-1] == 2950
+
+
+def test_backdate_trace():
+    from airwrite.ink.gesture import HandState
+    from airwrite.live.app import backdate_trace
+
+    W, H = int(HandState.WRITE), int(HandState.HOVER)
+    bends = [30] * 8 + [40, 60, 80, 100]
+    tr = [[0.0, 0.0, W, 50.0 * i, b] for i, b in enumerate(bends)] + [[0.0, 0.0, H, 600.0, 120]]
+    backdate_trace(tr, 400, 2.0)
+    assert [p[2] for p in tr] == [W] * 8 + [H] * 5

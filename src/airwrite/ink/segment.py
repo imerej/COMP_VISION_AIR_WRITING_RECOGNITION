@@ -216,6 +216,18 @@ def segment_words(lm: Landmarks, cfg: dict, writer: str = "unknown",
     return samples, stats
 
 
+def edge_pen_down(pen: np.ndarray, min_run: int) -> tuple[int, int]:
+    """First and last pen-down frame, ignoring pen-down runs shorter than ``min_run`` points
+    at either end (a one-frame WRITE blip as the hand drops after the word would otherwise
+    stretch the sample to it)."""
+    runs = clean.runs(pen == 1)
+    while min_run > 0 and len(runs) > 1 and runs[0][1] - runs[0][0] < min_run:
+        runs = runs[1:]
+    while min_run > 0 and len(runs) > 1 and runs[-1][1] - runs[-1][0] < min_run:
+        runs = runs[:-1]
+    return runs[0][0], runs[-1][1] - 1
+
+
 def trim_sample(lm: Landmarks, cfg: dict, sample_id: str, writer: str, label: str,
                 source: str = "own", meta: dict | None = None) -> InkSample | None:
     """A recorded sample is one ink sample labelled with its prompt: segmentation only trims
@@ -225,7 +237,8 @@ def trim_sample(lm: Landmarks, cfg: dict, sample_id: str, writer: str, label: st
     down = idx[pt.pen[idx] == 1]
     if len(down) < int(cfg["segment"].get("min_word_pen_points", 5)):
         return None
-    idx = idx[(idx >= down[0]) & (idx <= down[-1])]
+    first, last = edge_pen_down(pt.pen, int(cfg["segment"].get("min_edge_run_points", 0)))
+    idx = idx[(idx >= first) & (idx <= last)]
     t0 = float(pt.t_ms[idx[0]])
     pts = np.column_stack([pt.xy[idx], pt.t_ms[idx] - t0, pt.pen[idx]]).astype(np.float64)
     pts = resample(pts, float(cfg["ink"]["resample_step"]))

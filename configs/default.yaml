@@ -79,12 +79,15 @@ gesture:
   min_hold_ms: 80          # TUNE: a new state must hold this long
   switch_drop_ms: 80       # TUNE: drop points +/- this around WRITE/HOVER switches
   hover_landmark: 5        # index MCP tracks hover
+  backdate_close_ms: 0     # >0: pen-up starts where the index began to close (ink v2; worse on val, see reports/ink_v2.md)
+  backdate_tol_deg: 2.0
 
 segment:
   v_pause: 0.5             # TUNE, hand units / s
   word_pause_s: 0.6        # TUNE
   word_hover_s: 0.8        # TUNE: a hover (closed hand) held this long ends a word, moving or not
   min_word_pen_points: 5   # fragments with fewer pen-down frames are dropped
+  min_edge_run_points: 0   # >0: trim ignores edge pen-down runs shorter than this (ink v2; worse on val)
   line_palm_s: 0.5         # TUNE
   line_absent_s: 1.0       # TUNE
 
@@ -124,11 +127,12 @@ decode:
   unigrams_path: models/lm/unigrams.txt
 
 live:                    # Prompt 15 demo (scripts/live.py)
-  checkpoint: runs/ft_w01_from_best_r2/best.pt
-  onnx_path: models/inkctc.onnx
-  word_end_s: 0.7          # TUNE: no pen-down this long ends a word and commits it
-  min_active_s: 0.3        # writing time needed before a word can end (shorter = false start)
+  checkpoint: runs/ft_ink_v1ctl/best.pt
+  onnx_path: models/inkctc_ft_ink_v1ctl.onnx
+  word_end_s: 0.9          # TUNE: no pen-down this long ends a word and commits it (was 0.7)
+  min_active_s: 0.6        # writing time needed before a word can end; shorter = discarded (was 0.3)
   onnx_threads: 1
+  display_backdate_ms: 400 # display only: erase the trace drawn while the hand closes
 
 llm_review:
   enabled: false

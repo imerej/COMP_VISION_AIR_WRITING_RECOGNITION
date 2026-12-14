@@ -8,16 +8,18 @@
 .venv/bin/python scripts/live.py
 ```
 
-Pour moins de fragments parasites (mots coupés, petits gestes), avec un affichage un peu plus lent :
+Réglages (dans `configs/default.yaml`, section `live`, ou en fin de commande) : `live.word_end_s=0.9`
+(pause qui valide un mot) et `live.min_active_s=0.6` (durée d'écriture minimale ; plus court = ignoré).
+Exemple, affichage plus rapide mais plus de fragments :
 
 ```
-.venv/bin/python scripts/live.py live.min_active_s=0.6 live.word_end_s=0.9
+.venv/bin/python scripts/live.py live.word_end_s=0.7 live.min_active_s=0.3
 ```
 
 ## Écrire
 
 - Doigt tendu (index) : le stylo écrit. Main fermée : le stylo est levé.
-- Arrête d'écrire environ 0,7 s : le mot est validé (en noir). En gris : la proposition en cours.
+- Arrête d'écrire environ 0,9 s : le mot est validé (en noir). En gris : la proposition en cours.
 - Évite d'avoir une lampe derrière la main.
 
 ## Touches
