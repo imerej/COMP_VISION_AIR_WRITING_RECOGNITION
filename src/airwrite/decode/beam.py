@@ -37,7 +37,7 @@ class BeamDecoder:
         lm = resolve_path(d["lm_path"]) if use_lm else None
         uni = read_unigrams(resolve_path(d["unigrams_path"])) if use_lm else None
         return cls(cfg["charset"]["labels"], lm, uni, float(d["alpha"]), float(d["beta"]),
-                   int(d["beam_width"]))
+                   int(d["beam_width"]), float(d.get("unk_score_offset", -10.0)))
 
     def reset_params(self, alpha: float, beta: float) -> None:
         """Change LM weights without reloading the model."""

@@ -59,6 +59,29 @@ def test_backdate_trace():
 
     W, H = int(HandState.WRITE), int(HandState.HOVER)
     bends = [30] * 8 + [40, 60, 80, 100]
-    tr = [[0.0, 0.0, W, 50.0 * i, b] for i, b in enumerate(bends)] + [[0.0, 0.0, H, 600.0, 120]]
+    tr = [[0.0, 0.0, W, 50.0 * i, b, False] for i, b in enumerate(bends)]
+    tr.append([0.0, 0.0, H, 600.0, 120, False])
     backdate_trace(tr, 400, 2.0)
     assert [p[2] for p in tr] == [W] * 8 + [H] * 5
+
+
+def _hand(x, y, label=1, score=0.9):
+    img = np.zeros((21, 3), np.float32)
+    img[:, 0], img[:, 1] = x, y
+    img[9, 1] = y - 0.1          # wrist -> middle knuckle = 0.1 of the frame height
+    return HandObs(img, np.zeros((21, 3), np.float32), label, score)
+
+
+def test_tip_continuity_picks_nearest_hand_and_rejects_jumps():
+    from airwrite.live.app import TipContinuity
+
+    size = (1000, 1000)            # hand length = 100 px
+    tc = TipContinuity(v_max=20.0, hold_ms=100.0, dominant=1)
+    a, far = _hand(0.5, 0.5), _hand(0.9, 0.9, label=0, score=0.99)
+    assert tc.pick([far, a], size) is a                     # no history: dominant hand
+    assert tc.accept(a, 0.0, size) == "restart"
+    near = _hand(0.51, 0.5)
+    assert tc.pick([far, near], size) is near                # closest to the last point
+    assert tc.accept(near, 33.0, size) == "ok"               # 0.1 hand / 33 ms = 3 hu/s
+    assert tc.accept(_hand(0.8, 0.5), 66.0, size) == "reject"   # 3 hands in 33 ms
+    assert tc.accept(_hand(0.95, 0.5), 200.0, size) == "restart"  # held too long: restart

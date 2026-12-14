@@ -136,6 +136,13 @@ class OnnxRecognizer:
         self.enc = CharEncoder(self.rec.enc.labels)
         self.greedy_ids = greedy_ids
         self.beam = BeamDecoder.from_config(cfg, use_lm=use_lm)
+        lx = cfg["decode"].get("lexicon", {})
+        self.lexicon = None
+        if use_lm and lx.get("enabled"):
+            from airwrite.decode.lexicon import LexiconCorrector
+
+            self.lexicon = LexiconCorrector.from_config(cfg)
+        self.nbest_n = int(lx.get("nbest", 10))
 
     def log_probs(self, s: InkSample) -> np.ndarray:
         f = self.rec.features(s)[None].astype(np.float32)
@@ -146,7 +153,9 @@ class OnnxRecognizer:
         return self.enc.decode(self.greedy_ids(self.log_probs(s)))
 
     def commit(self, s: InkSample) -> tuple[str, list[tuple[str, float]]]:
-        nb = self.beam.nbest(self.log_probs(s), 10)
+        nb = self.beam.nbest(self.log_probs(s), self.nbest_n)
+        if self.lexicon is not None:
+            return self.lexicon.correct(nb), nb
         return (nb[0][0] if nb else ""), nb
 
 
@@ -168,6 +177,58 @@ def backdate_trace(trace, max_ms: float, tol_deg: float) -> None:
         p[2] = int(HandState.HOVER)
 
 
+class TipContinuity:
+    """Continuity of the displayed fingertip (streaming counterpart of ``clean.reject_jumps``).
+
+    - hand choice: the detected hand whose index tip is closest to the last accepted point
+      (no previous point: the dominant hand, else the most confident one);
+    - point check: a tip that moved faster than ``v_max`` hand units/s since the last accepted
+      point is ignored (the pen stays where it was); after ``hold_ms`` of ignored points the
+      new position is accepted as a new start, without a line to it.
+    Hand units = wrist-to-middle-knuckle length, median over the last second."""
+
+    def __init__(self, v_max: float, hold_ms: float, dominant: int = 1):
+        self.v_max, self.hold_ms, self.dominant = v_max, hold_ms, dominant
+        self.last: tuple[np.ndarray, float] | None = None
+        self.scales: deque = deque()
+        self.rejected = 0
+
+    @staticmethod
+    def _px(o: HandObs, idx: int, size: tuple[int, int]) -> np.ndarray:
+        return o.lm_img[idx, :2].astype(np.float64) * np.asarray(size, np.float64)
+
+    def pick(self, obs: list[HandObs], size: tuple[int, int]) -> HandObs | None:
+        if not obs:
+            return None
+        if self.last is not None:
+            return min(obs, key=lambda o: np.linalg.norm(self._px(o, 8, size) - self.last[0]))
+        dom = [o for o in obs if o.label == self.dominant]
+        return max(dom or obs, key=lambda o: o.score)
+
+    def accept(self, h: HandObs, t_ms: float, size: tuple[int, int]) -> str:
+        """'ok', 'reject' (ignore this point) or 'restart' (accept, no line from before)."""
+        tip = self._px(h, 8, size)
+        self.scales.append((t_ms, float(np.linalg.norm(self._px(h, 0, size)
+                                                       - self._px(h, 9, size)))))
+        while self.scales and t_ms - self.scales[0][0] > 1000:
+            self.scales.popleft()
+        scale = max(float(np.median([v for _, v in self.scales])), 1.0)
+        if self.last is None:
+            self.last = (tip, t_ms)
+            return "restart"
+        p0, t0 = self.last
+        dt = max(t_ms - t0, 1.0) / 1000.0
+        v = float(np.linalg.norm(tip - p0)) / scale / dt
+        if v > self.v_max and t_ms - t0 <= self.hold_ms:
+            self.rejected += 1
+            return "reject"
+        self.last = (tip, t_ms)
+        return "restart" if v > self.v_max else "ok"
+
+    def reset(self) -> None:
+        self.last = None
+
+
 # --------------------------------------------------------------------------- app state
 
 
@@ -177,7 +238,7 @@ class LiveState:
     tentative: str = ""
     hand_state: int = 0
     hand_present: bool = False
-    trace: deque = field(default_factory=lambda: deque(maxlen=400))  # [x, y, state, t, bend]
+    trace: deque = field(default_factory=lambda: deque(maxlen=400))  # [x,y,state,t,bend,restart]
     fps: float = 0.0
     lat: dict = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -219,7 +280,9 @@ class LiveApp:
             result_callback=self._on_result)
         self.lmk = vision.HandLandmarker.create_from_options(opts)
         self.last_ts = -1
-        self.prev_tips: dict[int, np.ndarray] = {}
+        lc = cfg["live"]
+        self.size = (width, height)
+        self.tip = TipContinuity(float(lc["tip_v_max"]), float(lc["tip_hold_ms"]), self.dom)
         self.prev_state = HandState.NONE
         self.backdate_ms = float(cfg["live"].get("display_backdate_ms", 0.0))
         self.backdate_tol = float(cfg["gesture"].get("backdate_tol_deg", 2.0))
@@ -236,16 +299,6 @@ class LiveApp:
         self.lmk.detect_async(mp.Image(image_format=mp.ImageFormat.SRGB,
                                        data=np.ascontiguousarray(rgb)), ts)
 
-    def _pick(self, obs: list[HandObs]) -> HandObs | None:
-        """Hand for the badge and the trace: the one whose index tip moved most."""
-        if not obs:
-            return None
-        if len(obs) == 1:
-            return obs[0]
-        moves = [np.linalg.norm(o.lm_img[8, :2] - self.prev_tips.get(o.label, o.lm_img[8, :2]))
-                 for o in obs]
-        return obs[int(np.argmax(moves))]
-
     def _on_result(self, result, image, ts: int) -> None:
         t_cb = now_ms()
         obs = [HandObs(np.array([[p.x, p.y, p.z] for p in img], np.float32),
@@ -253,10 +306,9 @@ class LiveApp:
                        LABEL_TO_INT.get(hd[0].category_name, -1), float(hd[0].score))
                for img, w, hd in zip(result.hand_landmarks, result.hand_world_landmarks,
                                      result.handedness, strict=True)]
-        h = self._pick(obs)
+        h = self.tip.pick(obs, self.size)
+        tip_ok = self.tip.accept(h, float(ts), self.size) if h is not None else "reject"
         st = self.gesture.update(h.lm_world if h is not None else None, ts)
-        for o in obs:
-            self.prev_tips[o.label] = o.lm_img[8, :2]
         ev = self.seg.observe(ts, st == HandState.WRITE)
         if ev == "start":
             self.buf.start()
@@ -264,9 +316,10 @@ class LiveApp:
         cap = self.capture_t.pop(ts, None)
         with self.state.lock:
             self.state.hand_state, self.state.hand_present = int(st), h is not None
-            if h is not None and self.buf.started:
+            if h is not None and self.buf.started and tip_ok != "reject":
                 self.state.trace.append([float(h.lm_img[8, 0]), float(h.lm_img[8, 1]), int(st),
-                                         float(ts), float(self.gesture.bends[0])])
+                                         float(ts), float(self.gesture.bends[0]),
+                                         tip_ok == "restart"])
             if self.prev_state == HandState.WRITE and st == HandState.HOVER:
                 backdate_trace(self.state.trace, self.backdate_ms, self.backdate_tol)
             if cap is not None:
@@ -362,7 +415,9 @@ def draw(frame: np.ndarray, st: LiveState, mirror: bool, debug: bool) -> np.ndar
         trace = list(st.trace)
         committed, tentative = " ".join(st.committed), st.tentative
         hs, present, fps, lat = st.hand_state, st.hand_present, st.fps, dict(st.lat)
-    for (x0, y0, *_), (x1, y1, s1, *_) in zip(trace, trace[1:], strict=False):
+    for (x0, y0, *_), (x1, y1, s1, _t, _b, restart) in zip(trace, trace[1:], strict=False):
+        if restart:   # continuity: no line to a relocated tip
+            continue
         if mirror:
             x0, x1 = 1 - x0, 1 - x1
         down = s1 == HandState.WRITE

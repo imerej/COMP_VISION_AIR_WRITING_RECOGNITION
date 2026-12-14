@@ -125,6 +125,11 @@ decode:
   beta: 1.5                # tuned on own val
   lm_path: models/lm/lm.binary
   unigrams_path: models/lm/unigrams.txt
+  lexicon:                 # dictionary check after the beam (decode/lexicon.py)
+    enabled: true          # live demo; w01t WER 0.610 -> 0.561, CER 0.319 -> 0.346
+    nbest: 25              # first all-known hypothesis among these
+    top_n: 20000           # most frequent LM words (the full vocabulary has corpus typos)
+    max_ratio: 0.3333      # snap an unknown word if <= max(1, len * ratio) edits away
 
 live:                    # Prompt 15 demo (scripts/live.py)
   checkpoint: runs/ft_ink_v1ctl/best.pt
@@ -132,6 +137,8 @@ live:                    # Prompt 15 demo (scripts/live.py)
   word_end_s: 0.9          # TUNE: no pen-down this long ends a word and commits it (was 0.7)
   min_active_s: 0.6        # writing time needed before a word can end; shorter = discarded (was 0.3)
   onnx_threads: 1
+  tip_v_max: 20.0          # display: tip faster than this (hand units/s) is a detection jump, ignored
+  tip_hold_ms: 100         # display: after this long, accept the new tip position as a new start
   display_backdate_ms: 400 # display only: erase the trace drawn while the hand closes
 
 llm_review:
