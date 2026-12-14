@@ -143,6 +143,12 @@ class OnnxRecognizer:
 
             self.lexicon = LexiconCorrector.from_config(cfg)
         self.nbest_n = int(lx.get("nbest", 10))
+        cx = cfg["decode"].get("context", {})
+        self.context = None
+        if use_lm and cx.get("enabled"):
+            from airwrite.decode.context import ContextRescorer
+
+            self.context = ContextRescorer.from_config(cfg)
 
     def log_probs(self, s: InkSample) -> np.ndarray:
         f = self.rec.features(s)[None].astype(np.float32)
@@ -152,8 +158,11 @@ class OnnxRecognizer:
     def greedy(self, s: InkSample) -> str:
         return self.enc.decode(self.greedy_ids(self.log_probs(s)))
 
-    def commit(self, s: InkSample) -> tuple[str, list[tuple[str, float]]]:
+    def commit(self, s: InkSample, context: list[str] | None = None
+               ) -> tuple[str, list[tuple[str, float]]]:
         nb = self.beam.nbest(self.log_probs(s), self.nbest_n)
+        if self.context is not None and context:
+            nb = self.context.rerank(nb, context)
         if self.lexicon is not None:
             return self.lexicon.correct(nb), nb
         return (nb[0][0] if nb else ""), nb
@@ -364,7 +373,9 @@ class LiveApp:
                 with self.state.lock:
                     self.state.tentative = txt
                 continue
-            txt, nb = self.recog.commit(s)
+            with self.state.lock:
+                ctx = " ".join(self.state.committed).split()
+            txt, nb = self.recog.commit(s, ctx)
             t2 = now_ms()
             # pause onset = last pen-down frame time (tracker clock = capture clock, in ms)
             p2c = t2 - pause_t if pause_t is not None else float("nan")

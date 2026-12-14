@@ -125,6 +125,10 @@ decode:
   beta: 1.5                # tuned on own val
   lm_path: models/lm/lm.binary
   unigrams_path: models/lm/unigrams.txt
+  context:                 # live: previous committed words as LM context (decode/context.py)
+    enabled: true
+    weight: 1.0            # x the decoder's alpha
+    max_words: 3           # 4-gram LM: at most 3 words of context matter
   lexicon:                 # dictionary check after the beam (decode/lexicon.py)
     enabled: true          # live demo; w01t WER 0.610 -> 0.561, CER 0.319 -> 0.346
     nbest: 25              # first all-known hypothesis among these
