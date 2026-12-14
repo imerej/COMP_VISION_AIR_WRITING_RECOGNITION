@@ -123,6 +123,13 @@ decode:
   lm_path: models/lm/lm.binary
   unigrams_path: models/lm/unigrams.txt
 
+live:                    # Prompt 15 demo (scripts/live.py)
+  checkpoint: runs/ft_w01_from_best_r2/best.pt
+  onnx_path: models/inkctc.onnx
+  word_end_s: 0.7          # TUNE: no pen-down this long ends a word and commits it
+  min_active_s: 0.3        # writing time needed before a word can end (shorter = false start)
+  onnx_threads: 1
+
 llm_review:
   enabled: false
   provider: anthropic      # anthropic | local
