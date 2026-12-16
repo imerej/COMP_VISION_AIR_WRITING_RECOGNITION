@@ -1,0 +1,175 @@
+seed: 1234
+paths:
+  raw: data/raw
+  landmarks: data/landmarks
+  ink: data/ink
+  external: data/external
+  manifest: data/manifest.csv
+  splits: data/splits.json
+  results: reports/results.csv
+  runs: runs
+  iamondb: null
+charset:
+  labels:
+  - ''
+  - ' '
+  - a
+  - b
+  - c
+  - d
+  - e
+  - f
+  - g
+  - h
+  - i
+  - j
+  - k
+  - l
+  - m
+  - n
+  - o
+  - p
+  - q
+  - r
+  - s
+  - t
+  - u
+  - v
+  - w
+  - x
+  - y
+  - z
+  - ''''
+camera:
+  width: 1280
+  height: 720
+  fps_min: 30
+  fps_request: 60
+record:
+  countdown_s: 3.0
+  auto_stop_s: 1.0
+  auto_stop_sentence_s: 3.0
+  min_active_s: 0.3
+  auto_next: true
+tracker:
+  model_path: models/hand_landmarker.task
+  num_hands: 2
+  min_hand_detection_confidence: 0.5
+  min_hand_presence_confidence: 0.5
+  min_tracking_confidence: 0.5
+  writing_hand_window_s: 0.5
+  dominant_hand: Right
+  dedupe_iou: 0.5
+  dedupe_wrist: 0.5
+video:
+  mirrored: auto
+  mirror_auto_threshold: 0.8
+  rotate: 0
+  retime: auto
+review:
+  trail_ms: 2000
+  flag_gap_ms: 100
+  flag_jitter_pct: 1.0
+  still_speed: 0.5
+  still_min_ms: 300
+  highpass_frames: 5
+ink:
+  mode: gesture
+  units: hand
+  scale_median_s: 1.0
+  gap_fill_ms: 100
+  v_max: 60.0
+  smoothing: one_euro
+  one_euro:
+    min_cutoff: 0.5
+    beta: 0.5
+    d_cutoff: 2.0
+  savgol:
+    window: 7
+    polyorder: 2
+  resample_step: 0.05
+gesture:
+  theta_ext: 71.6
+  theta_curl: 106.7
+  min_hold_ms: 80
+  switch_drop_ms: 80
+  hover_landmark: 5
+segment:
+  v_pause: 0.5
+  word_pause_s: 0.6
+  word_hover_s: 0.8
+  min_word_pen_points: 5
+  line_palm_s: 0.5
+  line_absent_s: 1.0
+norm:
+  method: hand
+features:
+  dt_clip_s: 0.5
+model:
+  n_in: 5
+  hidden: 64
+  layers: 5
+  dropout: 0.5
+  n_classes: 29
+train:
+  lr: 3e-3
+  lr_scale: 1.0
+  batch_size: 8
+  grad_clip: 5.0
+  epochs: 150
+  patience: 25
+  sources:
+    own: 1.0
+  augment_sources:
+  - own
+  samples_per_epoch: 1000
+  bucket_batches: 50
+  num_workers: 0
+decode:
+  beam_width: 10
+  nbest: 10
+  alpha: 0.5
+  beta: 1.5
+  lm_path: models/lm/lm.binary
+  unigrams_path: models/lm/unigrams.txt
+llm_review:
+  enabled: false
+  provider: anthropic
+  model: claude-haiku-5-5
+  temperature: 0.0
+  timeout_s: 5.0
+  max_edit_ratio: 0.25
+eval:
+  lowercase: true
+  collapse_spaces: true
+augment:
+  ar1_path: reports/augment/jitter_ar1.json
+  hover_paths:
+    p: 0.0
+    bulge: 0.3
+  affine:
+    p: 0.8
+    rotate_deg: 10.0
+    slant_deg: 15.0
+    scale: 0.2
+  speed:
+    p: 0.5
+    change: 0.3
+    rates_hz:
+    - 30.0
+    - 60.0
+  drift:
+    p: 0.3
+    amplitude: 0.3
+  dropout:
+    p: 0.3
+    rate: 0.02
+    max_gap: 4
+  jitter:
+    p: 0.8
+    scale: 1.0
+    strength:
+    - 0.5
+    - 1.5
+  stack_strokes:
+    p: 0.0

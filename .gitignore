@@ -14,3 +14,19 @@ models/*
 !models/README.md
 models/lm/
 /third_party/
+/reports/*
+!/reports/.gitkeep
+# published trained models
+!models/inkctc.onnx
+!models/inkctc_ft_ink_v1ctl.onnx
+!models/lm/
+models/lm/*
+!models/lm/lm.binary
+!models/lm/unigrams.txt
+!runs/
+runs/*
+!runs/*/
+runs/live/
+runs/*/*
+!runs/*/best*.pt
+!runs/*/config.yaml

@@ -33,3 +33,8 @@ Exemple, affichage plus rapide mais plus de fragments :
 | d | infos de debug (images/s, latences) |
 
 Les latences et les mots reconnus de chaque session sont dans `runs/live/<date_heure>/latency.csv`.
+
+## Contenu du dépôt
+
+Les modèles entraînés sont inclus (voir `models/README.md`). Les enregistrements et les rapports ne
+sont pas publiés. Avant de lancer la démo, télécharger le modèle de main : `models/README.md`.
