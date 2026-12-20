@@ -55,6 +55,5 @@ Keys: q quit, u undo last word, c clear, m mirror, d debug. Avoid a lamp behind 
 
 ## Own and third-party code
 
-`src/airwrite` and `scripts` were written for this project, mostly by Anthropic's Claude; see the
-report's AI usage statement. MediaPipe, PyTorch, ONNX Runtime, KenLM, pyctcdecode, jiwer and
+MediaPipe, PyTorch, ONNX Runtime, KenLM, pyctcdecode, jiwer and
 Transformers are used as installed libraries. The hand-tracking model is Google's (Apache-2.0).
