@@ -1,40 +1,60 @@
-# Air writing → text
+# Air-writing to text
 
-Écrire dans l'air avec un doigt devant la webcam ; le texte s'affiche en direct.
+Reads words written in the air with one finger in front of a webcam.
+Pipeline: video -> MediaPipe hand landmarks -> ink (pen gesture) -> BiLSTM-CTC -> language model.
 
-## Lancer la démo
+## Install (Python 3.12, Linux)
 
-```
-.venv/bin/python scripts/live.py
-```
+    python3.12 -m venv .venv && source .venv/bin/activate
+    pip install torch --index-url https://download.pytorch.org/whl/cpu
+    pip install -e ".[dev,decode]"        # compiles KenLM: needs a C++ compiler and CMake
+    pip install --no-deps pyctcdecode     # it pins an old numpy, hence --no-deps
+    curl -L -o models/hand_landmarker.task \
+      https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/resolve/main/hand_landmarker.task
 
-Réglages (dans `configs/default.yaml`, section `live`, ou en fin de commande) : `live.word_end_s=0.9`
-(pause qui valide un mot) et `live.min_active_s=0.6` (durée d'écriture minimale ; plus court = ignoré).
-Exemple, affichage plus rapide mais plus de fragments :
+## Test on unseen data
 
-```
-.venv/bin/python scripts/live.py live.word_end_s=0.7 live.min_active_s=0.3
-```
+**The recordings are not published in this repository.** These commands need the `data/` folder of
+the submitted source archive, copied into the project folder. Without it, use the live demo below.
+The test words (`data/ink/own_w01t.jsonl`) were never used for training.
 
-## Écrire
+    # Final model with the language model (expected: CER 0.319, WER 0.610, 41 words)
+    python scripts/run_eval.py --split test --system beam \
+      --checkpoint runs/ft_ink_v1ctl/best.pt --manifest data/manifest_w01t_test.csv
 
-- Doigt tendu (index) : le stylo écrit. Main fermée : le stylo est levé.
-- Arrête d'écrire environ 0,9 s : le mot est validé (en noir). En gris : la proposition en cours.
-- Évite d'avoir une lampe derrière la main.
+    # Starting point, trained on pen ink only (expected: CER 0.564, WER 0.902)
+    python scripts/run_eval.py --split test --system beam \
+      --checkpoint runs/pre_iam_synth_v4/best.pt --manifest data/manifest_w01t_test.csv
 
-## Touches
+Per-word outputs go to `reports/eval/`.
 
-| touche | action |
+## Live demo
+
+    python scripts/live.py                           # webcam
+    python scripts/live.py --camera FILE --headless  # video file
+
+Index finger extended = write, hand closed = pen up, pause of about 0.9 s = end of word.
+Keys: q quit, u undo last word, c clear, m mirror, d debug. Avoid a lamp behind the hand.
+
+## Train
+
+`scripts/train.py --help` lists the options. The exact settings of both models are in
+`runs/*/config.yaml`. Training needs recordings (`scripts/record.py`, then
+`scripts/build_dataset.py`); training with pen ink also needs IAM-OnDB (`scripts/import_iamondb.py`) and UJI Pen Characters
+(`scripts/make_synth.py`), which are not redistributed here.
+
+## Contents
+
+| Path | Content |
 | --- | --- |
-| q | quitter (le texte s'affiche dans le terminal) |
-| u | annuler le dernier mot |
-| c | tout effacer |
-| m | inverser le miroir |
-| d | infos de debug (images/s, latences) |
+| `src/airwrite/` | the package: tracking, ink, data, recognizer, decoding, live app |
+| `scripts/` | command-line tools (each file starts with its usage) |
+| `configs/default.yaml` | all settings |
+| `runs/`, `models/` | trained models and language model (see `models/README.md`) |
+| `tests/` | `python -m pytest` |
 
-Les latences et les mots reconnus de chaque session sont dans `runs/live/<date_heure>/latency.csv`.
+## Own and third-party code
 
-## Contenu du dépôt
-
-Les modèles entraînés sont inclus (voir `models/README.md`). Les enregistrements et les rapports ne
-sont pas publiés. Avant de lancer la démo, télécharger le modèle de main : `models/README.md`.
+`src/airwrite` and `scripts` were written for this project, mostly by Anthropic's Claude; see the
+report's AI usage statement. MediaPipe, PyTorch, ONNX Runtime, KenLM, pyctcdecode, jiwer and
+Transformers are used as installed libraries. The hand-tracking model is Google's (Apache-2.0).
